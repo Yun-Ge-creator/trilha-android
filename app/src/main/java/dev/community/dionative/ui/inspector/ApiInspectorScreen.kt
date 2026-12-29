@@ -202,9 +202,16 @@ fun ApiInspectorScreen(
                 factory = { ctx ->
                     WebView(ctx).apply {
                         webViewRef = this
+                        layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                        )
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            setSupportMultipleWindows(false)
                             userAgentString = UserAgentSanitizer.sanitize(userAgentString)
                         }
                         val cm = CookieManager.getInstance()
@@ -248,7 +255,7 @@ fun ApiInspectorScreen(
                             }
                         }
 
-                        loadUrl("https://web.dio.me/home")
+                        loadUrl("https://web.dio.me/")
                     }
                 }
             )

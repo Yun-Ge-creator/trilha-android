@@ -105,7 +105,7 @@ class RemoteDioRepository(
         }
 
         // Step 2: Intelligent fallback using Headless WebView DOM Scraper
-        val scraped = headlessDomScraper.scrapeUrl("https://web.dio.me/home")
+        val scraped = headlessDomScraper.scrapeUrl("https://web.dio.me/")
         if (scraped != null) {
             val fallbackTrack = mapScrapedSnapshotToTrack(scraped)
             if (fallbackTrack != null) {

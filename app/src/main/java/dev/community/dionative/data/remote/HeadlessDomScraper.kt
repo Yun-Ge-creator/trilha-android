@@ -40,7 +40,7 @@ class HeadlessDomScraper(
     )
 
     @SuppressLint("SetJavaScriptEnabled")
-    suspend fun scrapeUrl(targetUrl: String = "https://web.dio.me/home"): ScrapedCourseSnapshot? {
+    suspend fun scrapeUrl(targetUrl: String = "https://web.dio.me/"): ScrapedCourseSnapshot? {
         return withContext(Dispatchers.Main) {
             withTimeoutOrNull(SCRAPE_TIMEOUT_MS) {
                 suspendCancellableCoroutine { cont ->
