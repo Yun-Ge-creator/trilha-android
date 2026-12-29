@@ -99,7 +99,7 @@ dependencies {
 
     // Images & Native YouTube Player
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:12.1.1")
+    implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:13.1.0")
 
     // Unit Tests
     testImplementation("junit:junit:4.13.2")

@@ -17,10 +17,15 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,11 +33,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowInsetsCompat
@@ -44,16 +51,21 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.Abs
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.FullscreenListener
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
+import dev.community.dionative.core.util.YouTubeIntentLauncher
 import dev.community.dionative.domain.model.PlaybackSpeedOption
+import dev.community.dionative.ui.theme.DioMagenta
 import dev.community.dionative.ui.theme.DioSurface
 import dev.community.dionative.ui.theme.DioTextPrimary
 import dev.community.dionative.ui.theme.DioTextSecondary
 import dev.community.dionative.ui.theme.DioViolet
 
 /**
- * Native integrated YouTube player powered by androidyoutubeplayer:core with:
+ * Native integrated YouTube player powered by androidyoutubeplayer:core 13.1.0 with:
+ * - Proper IFramePlayerOptions(context) Referer/origin support
+ * - Explicit MATCH_PARENT layoutParams inside Compose AndroidView
  * - Fullscreen support + automatic landscape rotation
  * - Playback speed controls (1x / 1.25x / 1.5x / 2x)
+ * - Error fallback overlay with 1-tap "Abrir no App do YouTube"
  * - FLAG_KEEP_SCREEN_ON while active
  */
 @Composable
@@ -68,8 +80,13 @@ fun NativeYouTubePlayerSection(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val activity = remember(context) { context.findActivity() }
+    val latestVideoId by rememberUpdatedState(videoId)
+    val latestSpeed by rememberUpdatedState(selectedSpeed)
 
     var playerInstance by remember { mutableStateOf<YouTubePlayer?>(null) }
+    var loadedVideoId by remember { mutableStateOf<String?>(null) }
+    var isPlayerReady by remember { mutableStateOf(false) }
+    var playerError by remember { mutableStateOf<String?>(null) }
     var fullscreenView by remember { mutableStateOf<View?>(null) }
 
     // Keep screen awake while the lesson player is active
@@ -82,10 +99,13 @@ fun NativeYouTubePlayerSection(
         }
     }
 
-    // Load new video smoothly when user switches lessons inside the module
+    // Load new video ONLY when switching to a different lesson (avoids double-load race on init)
     LaunchedEffect(videoId, playerInstance) {
-        if (videoId.isNotBlank()) {
-            playerInstance?.loadVideo(videoId, 0f)
+        val player = playerInstance ?: return@LaunchedEffect
+        if (videoId.isNotBlank() && videoId != loadedVideoId) {
+            playerError = null
+            loadedVideoId = videoId
+            player.loadVideo(videoId, 0f)
         }
     }
 
@@ -113,6 +133,10 @@ fun NativeYouTubePlayerSection(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         YouTubePlayerView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
                             enableAutomaticInitialization = false
                             lifecycleOwner.lifecycle.addObserver(this)
 
@@ -151,7 +175,7 @@ fun NativeYouTubePlayerSection(
                                 }
                             })
 
-                            val options = IFramePlayerOptions.Builder()
+                            val options = IFramePlayerOptions.Builder(ctx)
                                 .controls(1)
                                 .fullscreen(1)
                                 .rel(0)
@@ -160,9 +184,15 @@ fun NativeYouTubePlayerSection(
                             initialize(
                                 object : AbstractYouTubePlayerListener() {
                                     override fun onReady(youTubePlayer: YouTubePlayer) {
+                                        isPlayerReady = true
+                                        playerError = null
                                         playerInstance = youTubePlayer
-                                        youTubePlayer.loadVideo(videoId, 0f)
-                                        youTubePlayer.setPlaybackRate(selectedSpeed.toPlayerRate())
+                                        val idToLoad = latestVideoId
+                                        if (idToLoad.isNotBlank()) {
+                                            loadedVideoId = idToLoad
+                                            youTubePlayer.loadVideo(idToLoad, 0f)
+                                        }
+                                        youTubePlayer.setPlaybackRate(latestSpeed.toPlayerRate())
                                     }
 
                                     override fun onCurrentSecond(
@@ -170,6 +200,21 @@ fun NativeYouTubePlayerSection(
                                         second: Float
                                     ) {
                                         onCurrentSecondChanged(second.toInt())
+                                    }
+
+                                    override fun onError(
+                                        youTubePlayer: YouTubePlayer,
+                                        error: PlayerConstants.PlayerError
+                                    ) {
+                                        isPlayerReady = true
+                                        playerError = when (error) {
+                                            PlayerConstants.PlayerError.VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER ->
+                                                "O criador restringiu a reprodução embutida deste vídeo."
+                                            PlayerConstants.PlayerError.VIDEO_NOT_FOUND ->
+                                                "Vídeo não encontrado ou indisponível no YouTube."
+                                            else ->
+                                                "Não foi possível reproduzir aqui ($error)."
+                                        }
                                     }
                                 },
                                 true,
@@ -182,6 +227,52 @@ fun NativeYouTubePlayerSection(
                         view.release()
                     }
                 )
+
+                if (!isPlayerReady && playerError == null) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(32.dp),
+                        color = DioViolet,
+                        strokeWidth = 3.dp
+                    )
+                }
+
+                if (playerError != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.88f))
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = playerError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DioTextPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        Row(
+                            modifier = Modifier.padding(top = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { YouTubeIntentLauncher.openVideo(context, videoId) },
+                                colors = ButtonDefaults.buttonColors(containerColor = DioMagenta)
+                            ) {
+                                Text("Abrir no YouTube")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    playerError = null
+                                    loadedVideoId = videoId
+                                    playerInstance?.loadVideo(videoId, 0f)
+                                }
+                            ) {
+                                Text("Tentar", color = DioTextPrimary)
+                            }
+                        }
+                    }
+                }
             }
         }
 

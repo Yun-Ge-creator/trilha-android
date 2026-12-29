@@ -181,7 +181,7 @@ class MockDioRepository(
                                 trackId = "track-linux-fundamentals",
                                 title = "Redes, SSH e Firewall em Produção",
                                 description = "Configure chaves SSH, diagnóstico com ss/curl/dig e regras essenciais de firewall para proteger servidores.",
-                                youtubeVideoId = "zRw0SKaKTfI",
+                                youtubeVideoId = "qiQR5rTSshw",
                                 durationMinutes = 19,
                                 status = LessonStatus.PENDING,
                                 order = 4
@@ -310,7 +310,7 @@ class MockDioRepository(
                                 trackId = "track-android-compose",
                                 title = "Arquitetura MVVM, Room e Offline-First",
                                 description = "Estruture repositórios desacoplados combinando banco SQLite via Room com chamadas HTTP via Retrofit e OkHttp.",
-                                youtubeVideoId = "6_wK_udL--0",
+                                youtubeVideoId = "BBWyXo-3JGQ",
                                 durationMinutes = 20,
                                 status = LessonStatus.COMPLETED,
                                 order = 2
