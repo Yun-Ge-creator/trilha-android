@@ -1,0 +1,234 @@
+package dev.community.dionative.data.repository
+
+import dev.community.dionative.core.util.YouTubeUrlParser
+import dev.community.dionative.data.local.FavoriteTrackDao
+import dev.community.dionative.data.local.FavoriteTrackEntity
+import dev.community.dionative.data.local.LessonProgressDao
+import dev.community.dionative.data.local.LessonProgressEntity
+import dev.community.dionative.data.local.PreferencesStorage
+import dev.community.dionative.data.local.SessionStorage
+import dev.community.dionative.data.remote.DioApiService
+import dev.community.dionative.data.remote.DioDtoMapper
+import dev.community.dionative.data.remote.DioTrackDto
+import dev.community.dionative.data.remote.DioTracksEnvelopeDto
+import dev.community.dionative.data.remote.HeadlessDomScraper
+import dev.community.dionative.domain.model.CourseModule
+import dev.community.dionative.domain.model.CourseTrack
+import dev.community.dionative.domain.model.Lesson
+import dev.community.dionative.domain.model.LessonStatus
+import dev.community.dionative.domain.model.ScrapedCourseSnapshot
+import dev.community.dionative.domain.repository.DioRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+
+/**
+ * Real-mode DioRepository backed by:
+ * 1. Mapped REST endpoint via Retrofit + OkHttp AuthInterceptor (using user's encrypted session).
+ * 2. Intelligent fallback via HeadlessDomScraper when no endpoint is mapped yet or if the REST
+ *    contract changes.
+ * Local lesson completion and favorites are overlaid from Room.
+ */
+class RemoteDioRepository(
+    private val apiService: DioApiService,
+    private val sessionStorage: SessionStorage,
+    private val preferencesStorage: PreferencesStorage,
+    private val headlessDomScraper: HeadlessDomScraper,
+    private val progressDao: LessonProgressDao,
+    private val favoriteDao: FavoriteTrackDao,
+    private val json: Json
+) : DioRepository {
+
+    private val rawRemoteTracks = MutableStateFlow<List<CourseTrack>>(emptyList())
+
+    override fun observeTracks(): Flow<List<CourseTrack>> {
+        return combine(
+            rawRemoteTracks,
+            progressDao.observeAll(),
+            favoriteDao.observeFavoriteIds()
+        ) { tracks, progressList, favoriteIds ->
+            val progressMap = progressList.associate { entity ->
+                entity.lessonId to (runCatching { LessonStatus.valueOf(entity.statusName) }
+                    .getOrDefault(LessonStatus.PENDING))
+            }
+            val favSet = favoriteIds.toSet()
+            tracks.map { track ->
+                track.copy(
+                    isFavorite = track.id in favSet,
+                    modules = track.modules.map { module ->
+                        module.copy(
+                            lessons = module.lessons.map { lesson ->
+                                val persisted = progressMap[lesson.id]
+                                if (persisted != null) lesson.copy(status = persisted) else lesson
+                            }
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    override fun observeTrackById(trackId: String): Flow<CourseTrack?> =
+        observeTracks().map { tracks -> tracks.firstOrNull { it.id == trackId } }
+
+    override suspend fun refreshTracks(): Result<Unit> = withContext(Dispatchers.IO) {
+        val session = sessionStorage.currentSession()
+        if (!session.isAuthenticated) {
+            return@withContext Result.failure(
+                IllegalStateException("Sessão não conectada. Faça login em web.dio.me na aba Perfil.")
+            )
+        }
+
+        val prefs = preferencesStorage.preferencesFlow.first()
+
+        // Step 1: Try mapped REST endpoint if configured via API Inspector
+        if (prefs.customTracksEndpoint.isNotBlank()) {
+            val fullUrl = buildEndpointUrl(prefs.customApiBaseUrl, prefs.customTracksEndpoint)
+            val restResult = runCatching {
+                val response = apiService.fetchRawJson(fullUrl)
+                if (!response.isSuccessful) {
+                    error("HTTP ${response.code()} ao consultar endpoint mapeado")
+                }
+                val body = response.body()?.string().orEmpty().trim()
+                parseTracksJson(body)
+            }
+            val parsed = restResult.getOrNull().orEmpty()
+            if (parsed.isNotEmpty()) {
+                rawRemoteTracks.value = parsed
+                return@withContext Result.success(Unit)
+            }
+        }
+
+        // Step 2: Intelligent fallback using Headless WebView DOM Scraper
+        val scraped = headlessDomScraper.scrapeUrl("https://web.dio.me/home")
+        if (scraped != null) {
+            val fallbackTrack = mapScrapedSnapshotToTrack(scraped)
+            if (fallbackTrack != null) {
+                rawRemoteTracks.value = listOf(fallbackTrack)
+                return@withContext Result.success(Unit)
+            }
+        }
+
+        Result.failure(
+            IllegalStateException(
+                "Nenhum curso retornado ainda. Abra o Inspetor de API em Perfil > Diagnóstico para mapear um endpoint JSON real ou navegue até uma aula para extração via DOM."
+            )
+        )
+    }
+
+    /**
+     * Allows the API Inspector screen to feed a freshly scraped DOM page directly into the
+     * native course catalog.
+     */
+    fun ingestScrapedSnapshot(snapshot: ScrapedCourseSnapshot) {
+        val mapped = mapScrapedSnapshotToTrack(snapshot) ?: return
+        val existing = rawRemoteTracks.value.filterNot { it.id == mapped.id }
+        rawRemoteTracks.value = listOf(mapped) + existing
+    }
+
+    override suspend fun updateLessonStatus(
+        trackId: String,
+        lessonId: String,
+        status: LessonStatus
+    ) {
+        progressDao.upsert(
+            LessonProgressEntity(
+                lessonId = lessonId,
+                trackId = trackId,
+                statusName = status.name,
+                updatedAtEpochMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    override suspend fun toggleFavorite(trackId: String) {
+        if (favoriteDao.isFavorite(trackId)) {
+            favoriteDao.removeFavorite(trackId)
+        } else {
+            favoriteDao.addFavorite(
+                FavoriteTrackEntity(
+                    trackId = trackId,
+                    addedAtEpochMs = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    internal fun parseTracksJson(rawJson: String): List<CourseTrack> {
+        if (rawJson.isBlank()) return emptyList()
+        return if (rawJson.startsWith("[")) {
+            val list = json.decodeFromString<List<DioTrackDto>>(rawJson)
+            list.mapIndexedNotNull { idx, dto -> DioDtoMapper.mapTrack(dto, idx) }
+        } else {
+            val envelope = json.decodeFromString<DioTracksEnvelopeDto>(rawJson)
+            DioDtoMapper.mapEnvelope(envelope)
+        }
+    }
+
+    internal fun mapScrapedSnapshotToTrack(snapshot: ScrapedCourseSnapshot): CourseTrack? {
+        if (snapshot.lessonTitles.isEmpty() && snapshot.youtubeVideoIds.isEmpty() && snapshot.moduleTitles.isEmpty()) {
+            return null
+        }
+
+        val trackId = "scraped-${snapshot.pageUrl.hashCode()}"
+        val moduleId = "$trackId-mod-0"
+        val lessonCount = maxOf(snapshot.lessonTitles.size, snapshot.youtubeVideoIds.size)
+
+        val lessons = (0 until lessonCount).map { idx ->
+            val title = snapshot.lessonTitles.getOrElse(idx) { "Aula extraída ${idx + 1}" }
+            val videoId = snapshot.youtubeVideoIds.getOrElse(idx) {
+                snapshot.youtubeVideoIds.firstOrNull().orEmpty()
+            }
+            Lesson(
+                id = "$moduleId-les-$idx",
+                moduleId = moduleId,
+                trackId = trackId,
+                title = title,
+                description = "Extraído via Headless WebView Scraper de ${snapshot.pageUrl}",
+                youtubeVideoId = videoId,
+                durationMinutes = 12,
+                status = LessonStatus.PENDING,
+                order = idx + 1
+            )
+        }
+
+        val moduleTitle = snapshot.moduleTitles.firstOrNull() ?: "Conteúdo extraído do DOM"
+        val firstThumb = snapshot.youtubeVideoIds.firstOrNull()
+            ?.let { YouTubeUrlParser.buildThumbnailUrl(it) }
+            .orEmpty()
+
+        return CourseTrack(
+            id = trackId,
+            title = snapshot.pageTitle.ifBlank { "Sessão DIO.me (DOM Scraper)" },
+            subtitle = "Sincronizado via fallback inteligente do DOM autenticado.",
+            category = "Modo Real · DOM",
+            level = "Sua Conta",
+            thumbnailUrl = firstThumb,
+            accentHex = 0xFF7B61FF,
+            modules = listOf(
+                CourseModule(
+                    id = moduleId,
+                    trackId = trackId,
+                    title = moduleTitle,
+                    subtitle = "${lessons.size} item(ns) detectado(s)",
+                    lessons = lessons
+                )
+            ),
+            sourceUrl = snapshot.pageUrl
+        )
+    }
+
+    private fun buildEndpointUrl(baseUrl: String, endpoint: String): String {
+        val trimmedEndpoint = endpoint.trim()
+        if (trimmedEndpoint.startsWith("http://") || trimmedEndpoint.startsWith("https://")) {
+            return trimmedEndpoint
+        }
+        val normalizedBase = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+        return normalizedBase + trimmedEndpoint.removePrefix("/")
+    }
+}

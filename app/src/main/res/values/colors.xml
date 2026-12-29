@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="dio_bg">#0D0F14</color>
+    <color name="dio_card">#161A23</color>
+    <color name="dio_magenta">#E4105D</color>
+    <color name="dio_violet">#7B61FF</color>
+</resources>

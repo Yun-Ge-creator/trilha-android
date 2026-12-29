@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.DioNative" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/dio_bg</item>
+        <item name="android:statusBarColor">@color/dio_bg</item>
+        <item name="android:navigationBarColor">@color/dio_bg</item>
+    </style>
+
+    <style name="Theme.DioNative.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/dio_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.DioNative</item>
+    </style>
+</resources>
