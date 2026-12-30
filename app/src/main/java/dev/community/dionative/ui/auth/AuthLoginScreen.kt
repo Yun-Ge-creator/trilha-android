@@ -70,7 +70,7 @@ private const val DIO_ENTRY_URL = "https://web.dio.me/"
 @Composable
 fun AuthLoginScreen(
     sessionStorage: SessionStorage,
-    onLoginCompleted: () -> Unit,
+    onLoginCompleted: (rawScrapeJson: String?) -> Unit,
     onBack: () -> Unit
 ) {
     var loadProgress by remember { mutableIntStateOf(0) }
@@ -95,7 +95,14 @@ fun AuthLoginScreen(
                 bearerToken = sessionStorage.currentSession().bearerToken,
                 userDisplayName = detectedUser.ifBlank { "Estudante DIO" }
             )
-            onLoginCompleted()
+            val wv = webViewRef
+            if (wv != null && currentUrl.contains("dio.me")) {
+                wv.evaluateJavascript(WebViewJsHooks.DOM_SCRAPER_SCRIPT) { rawJson ->
+                    onLoginCompleted(rawJson)
+                }
+            } else {
+                onLoginCompleted(null)
+            }
         }
     }
 

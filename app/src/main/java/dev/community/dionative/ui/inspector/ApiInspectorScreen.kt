@@ -252,6 +252,17 @@ fun ApiInspectorScreen(
                                 super.onPageFinished(view, url)
                                 view.evaluateJavascript(WebViewJsHooks.API_INSPECTOR_HOOK_SCRIPT, null)
                                 view.evaluateJavascript(WebViewJsHooks.AUTH_TOKEN_CAPTURE_SCRIPT, null)
+                                if (url.contains("dio.me")) {
+                                    view.postDelayed({
+                                        view.evaluateJavascript(WebViewJsHooks.DOM_SCRAPER_SCRIPT) { raw ->
+                                            val parsed = headlessDomScraper.parseScrapeJson(raw)
+                                            if (parsed != null) {
+                                                apiInspectorBus.recordScrapedSnapshot(parsed)
+                                                remoteDioRepository.ingestScrapedSnapshot(parsed)
+                                            }
+                                        }
+                                    }, 2500L)
+                                }
                             }
                         }
 

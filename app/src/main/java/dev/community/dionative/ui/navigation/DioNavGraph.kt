@@ -15,8 +15,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -73,6 +75,7 @@ private object Routes {
 @Composable
 fun DioNativeNavHost(container: AppContainer) {
     val navController = rememberNavController()
+    val appScope = rememberCoroutineScope()
     val tabs = listOf(BottomTab.Home, BottomTab.Courses, BottomTab.Notes, BottomTab.Profile)
     val tabRoutes = tabs.map { it.route }.toSet()
 
@@ -219,7 +222,21 @@ fun DioNativeNavHost(container: AppContainer) {
             composable(Routes.AUTH_LOGIN) {
                 AuthLoginScreen(
                     sessionStorage = container.sessionStorage,
-                    onLoginCompleted = { navController.popBackStack() },
+                    onLoginCompleted = { rawScrapeJson ->
+                        appScope.launch {
+                            container.preferencesStorage.setDataSourceMode(
+                                dev.community.dionative.domain.model.DataSourceMode.REAL
+                            )
+                            val scraped = container.headlessDomScraper.parseScrapeJson(rawScrapeJson)
+                            if (scraped != null) {
+                                container.apiInspectorBus.recordScrapedSnapshot(scraped)
+                                container.remoteDioRepository.ingestScrapedSnapshot(scraped)
+                            } else {
+                                container.remoteDioRepository.refreshTracks()
+                            }
+                        }
+                        navController.popBackStack()
+                    },
                     onBack = { navController.popBackStack() }
                 )
             }
