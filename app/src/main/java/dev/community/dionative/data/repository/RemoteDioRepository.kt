@@ -123,16 +123,108 @@ class RemoteDioRepository(
 
     /**
      * Allows live fetch/XHR hooks (AuthLoginScreen and ApiInspectorScreen) to ingest real
-     * DIO lesson JSON payloads automatically as soon as they appear during browsing.
+     * DIO module and lesson JSON payloads automatically as soon as they appear during browsing.
      */
     fun ingestRawApiJson(rawJson: String, sourceUrl: String): CourseTrack? {
-        val realTrack = DioDtoMapper.tryParseRealLessons(
+        // 1. Real track modules array from https://sms.dio.me/api/tracks/{slug}/modules/
+        DioDtoMapper.tryParseRealModules(
             json = json,
             rawJson = rawJson,
             sourceUrl = sourceUrl
-        ) ?: return null
-        upsertTrack(realTrack)
-        return realTrack
+        )?.let { modulesTrack ->
+            return mergeModulesTrack(modulesTrack)
+        }
+
+        // 2. Real lessons array (youtube_code, content MP4, pdf_url, duration)
+        DioDtoMapper.tryParseRealLessons(
+            json = json,
+            rawJson = rawJson,
+            sourceUrl = sourceUrl
+        )?.let { lessonsTrack ->
+            return attachLessonsTrack(lessonsTrack, sourceUrl)
+        }
+
+        return null
+    }
+
+    /**
+     * Fetches modules directly from the verified sms.dio.me endpoint for any known track slug.
+     */
+    suspend fun fetchModulesForSlug(slug: String): Result<CourseTrack> = withContext(Dispatchers.IO) {
+        runCatching {
+            val response = apiService.fetchTrackModules(slug)
+            if (!response.isSuccessful) {
+                error("HTTP ${response.code()} ao buscar módulos de $slug")
+            }
+            val body = response.body().orEmpty()
+            val mapped = DioDtoMapper.mapRealModulesToTrack(
+                dtoList = body,
+                sourceUrl = "https://sms.dio.me/api/tracks/$slug/modules/",
+                explicitSlug = slug
+            ) ?: error("Nenhum módulo retornado para $slug")
+            mergeModulesTrack(mapped)
+        }
+    }
+
+    private fun mergeModulesTrack(incoming: CourseTrack): CourseTrack {
+        val current = rawRemoteTracks.value.firstOrNull { it.id == incoming.id }
+        val merged = if (current == null) {
+            incoming
+        } else {
+            val existingById = current.modules.associateBy { it.id }
+            val mergedModules = incoming.modules.map { mod ->
+                val prev = existingById[mod.id]
+                if (prev != null && prev.lessons.isNotEmpty()) {
+                    mod.copy(lessons = prev.lessons)
+                } else {
+                    mod
+                }
+            }
+            incoming.copy(
+                title = current.title.ifBlank { incoming.title },
+                thumbnailUrl = current.thumbnailUrl.ifBlank { incoming.thumbnailUrl },
+                modules = mergedModules
+            )
+        }
+        upsertTrack(merged)
+        return merged
+    }
+
+    private fun attachLessonsTrack(lessonsTrack: CourseTrack, sourceUrl: String): CourseTrack {
+        val newLessons = lessonsTrack.allLessons
+        val slugFromUrl = DioDtoMapper.extractTrackSlugFromUrl(sourceUrl)
+        val matchedTrack = rawRemoteTracks.value.firstOrNull { existing ->
+            (slugFromUrl != null && existing.id == "dio-track-$slugFromUrl") ||
+                existing.modules.any { mod -> mod.id.isNotBlank() && sourceUrl.contains(mod.id) }
+        }
+
+        if (matchedTrack == null) {
+            upsertTrack(lessonsTrack)
+            return lessonsTrack
+        }
+
+        val updatedModules = matchedTrack.modules.mapIndexed { idx, mod ->
+            val idMatch = mod.id.isNotBlank() && sourceUrl.contains(mod.id)
+            val shouldAttach = idMatch || (matchedTrack.modules.none { m ->
+                m.id.isNotBlank() && sourceUrl.contains(m.id)
+            } && idx == 0)
+            if (shouldAttach) {
+                mod.copy(
+                    lessons = newLessons.map { lesson ->
+                        lesson.copy(moduleId = mod.id, trackId = matchedTrack.id)
+                    }
+                )
+            } else {
+                mod
+            }
+        }
+
+        val updatedTrack = matchedTrack.copy(
+            thumbnailUrl = matchedTrack.thumbnailUrl.ifBlank { lessonsTrack.thumbnailUrl },
+            modules = updatedModules
+        )
+        upsertTrack(updatedTrack)
+        return updatedTrack
     }
 
     /**
@@ -179,6 +271,9 @@ class RemoteDioRepository(
 
     internal fun parseTracksJson(rawJson: String, sourceUrl: String = ""): List<CourseTrack> {
         if (rawJson.isBlank()) return emptyList()
+        DioDtoMapper.tryParseRealModules(json, rawJson, sourceUrl)?.let { modulesTrack ->
+            return listOf(modulesTrack)
+        }
         DioDtoMapper.tryParseRealLessons(json, rawJson, sourceUrl)?.let { realTrack ->
             return listOf(realTrack)
         }

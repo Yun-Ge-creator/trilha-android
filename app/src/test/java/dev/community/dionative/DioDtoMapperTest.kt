@@ -128,4 +128,29 @@ class DioDtoMapperTest {
         assertEquals(1, DioDtoMapper.parseDurationMinutes("00:20"))
         assertEquals(75, DioDtoMapper.parseDurationMinutes("01:14:44"))
     }
+
+    @Test
+    fun parsesRealDioModulesArrayFromSmsEndpoint() {
+        val url = "https://sms.dio.me/api/tracks/formacao-linux-fundamentals/modules/"
+        val rawJson = """
+            [
+              {"id":"17304519-25e4-4e28-87e6-18ccf116ec53","name":"Introdução ao Linux","path":[],"total_activities":4,"total_activities_completed":1,"code":null},
+              {"id":"ffa6aea9-683f-4836-bc14-33f007ae35e0","name":"Trabalhando com Usuários, Arquivos e Diretórios no Linux","path":[],"total_activities":4,"total_activities_completed":0,"code":null}
+            ]
+        """.trimIndent()
+
+        assertTrue(DioDtoMapper.looksLikeRealModulesJson(rawJson))
+        assertEquals("MÓDULOS ✓", DioDtoMapper.classifyApiPayload(rawJson))
+        assertEquals("formacao-linux-fundamentals", DioDtoMapper.extractTrackSlugFromUrl(url))
+
+        val track = DioDtoMapper.tryParseRealModules(json, rawJson, url)!!
+        assertEquals("dio-track-formacao-linux-fundamentals", track.id)
+        assertEquals("Formacao Linux Fundamentals", track.title)
+        assertEquals(2, track.modules.size)
+        assertEquals(8, track.totalLessons)
+        assertEquals(1, track.completedLessons)
+        assertEquals(12, track.progressPercent)
+        assertEquals("Introdução ao Linux", track.modules.first().title)
+        assertEquals(4, track.modules.first().totalCount)
+    }
 }

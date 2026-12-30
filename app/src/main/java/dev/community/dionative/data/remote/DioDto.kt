@@ -92,6 +92,19 @@ data class DioRealLessonDto(
     val duration: String? = null
 )
 
+/**
+ * Real module schema observed from:
+ * GET https://sms.dio.me/api/tracks/{slug}/modules/
+ */
+@Serializable
+data class DioRealModuleDto(
+    val id: String = "",
+    val name: String = "",
+    @SerialName("total_activities") val totalActivities: Int = 0,
+    @SerialName("total_activities_completed") val totalActivitiesCompleted: Int = 0,
+    val code: String? = null
+)
+
 object DioDtoMapper {
 
     fun mapEnvelope(envelope: DioTracksEnvelopeDto): List<CourseTrack> {
@@ -283,6 +296,91 @@ object DioDtoMapper {
                 )
             ),
             sourceUrl = sourceUrl.ifBlank { "https://web.dio.me/" }
+        )
+    }
+
+    private val TRACK_SLUG_REGEX = Regex(
+        """(?:/api/tracks/|/track/)([a-zA-Z0-9_-]+)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun extractTrackSlugFromUrl(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return TRACK_SLUG_REGEX.find(url)?.groupValues?.getOrNull(1)?.lowercase()
+    }
+
+    fun formatSlugAsTitle(slug: String): String {
+        val cleaned = slug.replace('-', ' ').replace('_', ' ').trim()
+        if (cleaned.isEmpty()) return "Trilha DIO.me"
+        return cleaned.split(Regex("\\s+")).joinToString(" ") { word ->
+            if (word.length <= 2) word.lowercase()
+            else word.replaceFirstChar { it.uppercase() }
+        }
+    }
+
+    fun classifyApiPayload(rawJson: String): String? = when {
+        looksLikeRealModulesJson(rawJson) -> "MÓDULOS ✓"
+        looksLikeRealLessonsJson(rawJson) -> "AULAS ✓"
+        else -> null
+    }
+
+    fun looksLikeRealModulesJson(rawJson: String): Boolean {
+        val trimmed = rawJson.trimStart()
+        if (!trimmed.startsWith("[")) return false
+        return trimmed.contains("\"total_activities\"")
+            && trimmed.contains("\"total_activities_completed\"")
+    }
+
+    fun tryParseRealModules(
+        json: Json,
+        rawJson: String,
+        sourceUrl: String
+    ): CourseTrack? {
+        if (!looksLikeRealModulesJson(rawJson)) return null
+        val dtoList = runCatching {
+            json.decodeFromString<List<DioRealModuleDto>>(rawJson.trim())
+        }.getOrNull() ?: return null
+        return mapRealModulesToTrack(dtoList, sourceUrl)
+    }
+
+    fun mapRealModulesToTrack(
+        dtoList: List<DioRealModuleDto>,
+        sourceUrl: String,
+        explicitSlug: String? = null
+    ): CourseTrack? {
+        val validModules = dtoList.filter { it.name.isNotBlank() }
+        if (validModules.isEmpty()) return null
+
+        val slug = explicitSlug?.takeIf { it.isNotBlank() }
+            ?: extractTrackSlugFromUrl(sourceUrl)
+            ?: abs(validModules.first().id.hashCode()).toString()
+        val trackId = "dio-track-$slug"
+        val totalActivities = validModules.sumOf { it.totalActivities }
+        val totalCompleted = validModules.sumOf { it.totalActivitiesCompleted }
+
+        val mappedModules = validModules.mapIndexed { idx, modDto ->
+            val moduleId = modDto.id.ifBlank { "$trackId-mod-$idx" }
+            CourseModule(
+                id = moduleId,
+                trackId = trackId,
+                title = modDto.name.trim(),
+                subtitle = "${modDto.totalActivitiesCompleted}/${modDto.totalActivities} atividades",
+                lessons = emptyList(),
+                reportedTotalCount = modDto.totalActivities,
+                reportedCompletedCount = modDto.totalActivitiesCompleted
+            )
+        }
+
+        return CourseTrack(
+            id = trackId,
+            title = formatSlugAsTitle(slug),
+            subtitle = "${mappedModules.size} módulo(s) · $totalCompleted/$totalActivities atividades concluídas",
+            category = "DIO.me · Real",
+            level = "Sua Conta",
+            thumbnailUrl = "",
+            accentHex = 0xFF7B61FF,
+            modules = mappedModules,
+            sourceUrl = "https://web.dio.me/track/$slug"
         )
     }
 

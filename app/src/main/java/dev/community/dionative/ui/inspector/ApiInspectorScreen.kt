@@ -244,12 +244,13 @@ fun ApiInspectorScreen(
                                     )
                                     val ingested = remoteDioRepository.ingestRawApiJson(body, url)
                                     if (ingested != null) {
+                                        val kind = dev.community.dionative.data.remote.DioDtoMapper.classifyApiPayload(body)
+                                        val msg = when (kind) {
+                                            "MÓDULOS ✓" -> "Sincronizado: ${ingested.modules.size} módulos de \"${ingested.title}\"!"
+                                            else -> "Sincronizado: ${ingested.allLessons.size} aula(s) real(is) capturada(s)!"
+                                        }
                                         post {
-                                            Toast.makeText(
-                                                context,
-                                                "Sincronizado: ${ingested.totalLessons} aula(s) real(is) capturada(s)!",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 }
@@ -374,12 +375,20 @@ private fun ApiCallCard(
         else -> DioAmber
     }
 
+    val mappedBadge = remember(call.responseBody) {
+        dev.community.dionative.data.remote.DioDtoMapper.classifyApiPayload(call.responseBody)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(DioSurface)
-            .border(1.dp, DioBorder, RoundedCornerShape(14.dp))
+            .border(
+                1.dp,
+                if (mappedBadge != null) DioEmerald.copy(alpha = 0.55f) else DioBorder,
+                RoundedCornerShape(14.dp)
+            )
             .clickable { expanded = !expanded }
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -389,11 +398,23 @@ private fun ApiCallCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "${call.method} · ${call.statusCode} · ${call.source.uppercase()}",
-                style = MaterialTheme.typography.labelMedium,
-                color = statusColor
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${call.method} · ${call.statusCode} · ${call.source.uppercase()}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = statusColor
+                )
+                if (mappedBadge != null) {
+                    Text(
+                        text = mappedBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DioEmerald
+                    )
+                }
+            }
             Text(
                 text = if (expanded) "Ocultar payload" else "Ver payload",
                 style = MaterialTheme.typography.labelSmall,

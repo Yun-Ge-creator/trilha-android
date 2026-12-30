@@ -3,13 +3,21 @@ package dev.community.dionative.data.remote
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.GET
+import retrofit2.http.Path
 import retrofit2.http.Url
 
 /**
- * Dynamic Retrofit service for consuming real DIO endpoints once mapped via the built-in
- * API Inspector. No undocumented endpoint paths are hardcoded or guessed here.
+ * Retrofit service for verified DIO endpoints discovered by the community via the
+ * built-in API Inspector, plus dynamic URL fetching for custom mapped endpoints.
  */
 interface DioApiService {
     @GET
     suspend fun fetchRawJson(@Url fullUrl: String): Response<ResponseBody>
+
+    /**
+     * Verified endpoint:
+     * GET https://sms.dio.me/api/tracks/{slug}/modules/
+     */
+    @GET("https://sms.dio.me/api/tracks/{slug}/modules/")
+    suspend fun fetchTrackModules(@Path("slug") trackSlug: String): Response<List<DioRealModuleDto>>
 }

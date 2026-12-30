@@ -40,10 +40,24 @@ data class CourseModule(
     val trackId: String,
     val title: String,
     val subtitle: String = "",
-    val lessons: List<Lesson>
+    val lessons: List<Lesson>,
+    val reportedTotalCount: Int? = null,
+    val reportedCompletedCount: Int? = null
 ) {
-    val completedCount: Int get() = lessons.count { it.status == LessonStatus.COMPLETED }
-    val totalCount: Int get() = lessons.size
+    val completedCount: Int
+        get() = if (lessons.isNotEmpty()) {
+            lessons.count { it.status == LessonStatus.COMPLETED }
+        } else {
+            reportedCompletedCount ?: 0
+        }
+
+    val totalCount: Int
+        get() = if (lessons.isNotEmpty()) {
+            lessons.size
+        } else {
+            reportedTotalCount ?: 0
+        }
+
     val totalDurationMinutes: Int get() = lessons.sumOf { it.durationMinutes }
 }
 
@@ -60,8 +74,8 @@ data class CourseTrack(
     val sourceUrl: String = "https://web.dio.me"
 ) {
     val allLessons: List<Lesson> get() = modules.flatMap { it.lessons }
-    val totalLessons: Int get() = allLessons.size
-    val completedLessons: Int get() = allLessons.count { it.status == LessonStatus.COMPLETED }
+    val totalLessons: Int get() = modules.sumOf { it.totalCount }
+    val completedLessons: Int get() = modules.sumOf { it.completedCount }
     val totalDurationMinutes: Int get() = allLessons.sumOf { it.durationMinutes }
 
     val progressFraction: Float

@@ -89,7 +89,15 @@ fun AuthLoginScreen(
     val captureAndFinish = {
         val cookieManager = CookieManager.getInstance()
         cookieManager.flush()
-        val cookies = cookieManager.getCookie("https://web.dio.me").orEmpty()
+        val cookies = listOf(
+            cookieManager.getCookie("https://web.dio.me").orEmpty(),
+            cookieManager.getCookie("https://sms.dio.me").orEmpty()
+        )
+            .flatMap { it.split(";") }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString("; ")
         if (cookies.isNotBlank() || sessionStorage.currentSession().bearerToken.isNotBlank()) {
             sessionStorage.saveSession(
                 cookies = cookies,
