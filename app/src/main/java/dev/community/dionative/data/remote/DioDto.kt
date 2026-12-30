@@ -230,8 +230,13 @@ object DioDtoMapper {
         val activeLessons = dtoList.filter { it.active && it.name.isNotBlank() }
         if (activeLessons.isEmpty()) return null
 
-        val keySeed = activeLessons.first().id.ifBlank { sourceUrl }
-        val trackId = "dio-lessons-${abs(keySeed.hashCode())}"
+        val lessonIdFromUrl = extractLessonIdFromUrl(sourceUrl)
+        val keySeed = lessonIdFromUrl ?: activeLessons.first().id.ifBlank { sourceUrl }
+        val trackId = if (lessonIdFromUrl != null) {
+            "dio-lesson-$lessonIdFromUrl"
+        } else {
+            "dio-lessons-${abs(keySeed.hashCode())}"
+        }
         val moduleId = "$trackId-mod-0"
 
         val mappedLessons = activeLessons.mapIndexed { idx, dto ->
@@ -338,6 +343,16 @@ object DioDtoMapper {
     fun extractUserIdFromUrl(url: String?): String? {
         if (url.isNullOrBlank()) return null
         return USER_ID_REGEX.find(url)?.groupValues?.getOrNull(1)?.lowercase()
+    }
+
+    private val LESSON_ID_REGEX = Regex(
+        """/api/lessons/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/contents""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun extractLessonIdFromUrl(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return LESSON_ID_REGEX.find(url)?.groupValues?.getOrNull(1)?.lowercase()
     }
 
     fun classifyApiPayload(rawJson: String): String? = when {

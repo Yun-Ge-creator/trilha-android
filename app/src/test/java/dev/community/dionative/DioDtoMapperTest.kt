@@ -178,4 +178,35 @@ class DioDtoMapperTest {
         )
         assertEquals("dio-course-introducao-ao-sistema-operacional-linux", courses[0].id)
     }
+
+    @Test
+    fun extractsLessonIdFromVerifiedContentsEndpoint() {
+        val sampleLessonId = "00000000-0000-0000-0000-000000000002"
+        val url = "https://sms.dio.me/api/lessons/$sampleLessonId/contents/"
+        val rawJson = """
+            [
+              {
+                "id": "7b44aa9e-156a-4a05-a702-fb906cc69020",
+                "active": true,
+                "name": "O que é um sistema operacional",
+                "type": "video",
+                "slug": "o-que-e-um-sistema-operacional",
+                "content": "https://hermes.dio.me/contents/video/1483fd02-d7e1-4d38-9851-c6f59d37d964.mp4",
+                "completed": false,
+                "youtube_code": "QjLNDmctaog",
+                "youtube_url": null,
+                "pdf_url": null,
+                "subtitles": [],
+                "duration": "07:45"
+              }
+            ]
+        """.trimIndent()
+
+        assertEquals(sampleLessonId, DioDtoMapper.extractLessonIdFromUrl(url))
+        assertEquals("AULAS ✓", DioDtoMapper.classifyApiPayload(rawJson))
+
+        val track = DioDtoMapper.tryParseRealLessons(json, rawJson, url)!!
+        assertEquals("dio-lesson-$sampleLessonId", track.id)
+        assertEquals(url, track.sourceUrl)
+    }
 }

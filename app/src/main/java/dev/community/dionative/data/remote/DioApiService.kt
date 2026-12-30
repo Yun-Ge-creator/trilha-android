@@ -29,4 +29,13 @@ interface DioApiService {
      */
     @GET("https://sms.dio.me/api/tracks/{slug}/modules/")
     suspend fun fetchTrackModules(@Path("slug") trackSlug: String): Response<List<DioRealModuleDto>>
+
+    /**
+     * Verified endpoint:
+     * GET https://sms.dio.me/api/lessons/{lessonId}/contents/
+     */
+    @GET("https://sms.dio.me/api/lessons/{lessonId}/contents/")
+    suspend fun fetchLessonContents(
+        @Path("lessonId") lessonId: String
+    ): Response<List<DioRealLessonDto>>
 }

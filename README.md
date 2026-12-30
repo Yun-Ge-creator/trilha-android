@@ -23,6 +23,18 @@ Como a DIO.me não disponibiliza uma documentação pública oficial de API, o a
    - **Diagnóstico / Inspetor de API (`ApiInspectorScreen`):** acessível em *Perfil & Ajustes*, abre a página autenticada com hooks JS em `window.fetch` e `XMLHttpRequest`, listando URLs reais e payloads JSON retornados pela DIO com botões **"Copiar JSON"** e **"Usar Endpoint"** para mapear endpoints reais sem adivinhação.
    - **Fallback Inteligente (`HeadlessDomScraper`):** extrai títulos de módulos, aulas e IDs de `<iframe>` do YouTube diretamente do DOM autenticado caso um endpoint REST mude ou ainda não esteja mapeado.
 
+## Endpoints Reais Mapeados pela Comunidade (`sms.dio.me`)
+
+Graças aos testes da comunidade com o Inspetor de API integrado, os 3 principais endpoints de leitura já estão mapeados no Retrofit (`DioApiService.kt`) sem nenhum dado pessoal fixo no código:
+
+1. **Cursos em andamento do usuário:**
+   `GET https://sms.dio.me/api/users/{userId}/unfinished-courses/`
+   *(o `{userId}` é capturado automaticamente da sessão autenticada de cada usuário e salvo com criptografia local)*
+2. **Módulos de uma formação/trilha:**
+   `GET https://sms.dio.me/api/tracks/{slug}/modules/`
+3. **Conteúdos e vídeos de uma aula (YouTube + MP4 direto em `hermes.dio.me` + PDF):**
+   `GET https://sms.dio.me/api/lessons/{lessonId}/contents/`
+
 ## Experiência Mobile Nativa
 
 - **Dark Mode Material 3** (`#0D0F14` fundo, `#161A23` cards, `#E4105D` magenta e `#7B61FF` roxo).
@@ -32,7 +44,7 @@ Como a DIO.me não disponibiliza uma documentação pública oficial de API, o a
   3. **Anotações:** central de todas as notas salvas no Room/SQLite com exportação em **Markdown**.
   4. **Perfil / Ajustes:** status da sessão, alternador *Modo Demo vs. Modo Real*, velocidade e qualidade do player, limpeza de cache, **Inspetor de API** e tela **Sobre**.
 - **Tela da Aula:**
-  - Player nativo integrado com `com.pierfrancescosoffritti.androidyoutubeplayer:core` (tela cheia com rotação automática, velocidade `1x / 1.25x / 1.5x / 2x` e `FLAG_KEEP_SCREEN_ON` ativo).
+  - Player nativo integrado com `com.pierfrancescosoffritti.androidyoutubeplayer:core` (tela cheia com rotação automática, velocidade `1x / 1.25x / 1.5x / 2x` e `FLAG_KEEP_SCREEN_ON` ativo) **+ player MP4 nativo direto** (`DirectMp4PlayerSection`) com alternador de fonte.
   - Atalho **"Abrir no App do YouTube"** (via `Intent ACTION_VIEW` preservando o segundo atual para Picture-in-Picture).
   - Controles grandes: **Aula Anterior**, **Marcar Concluída** e **Próxima Aula**.
   - Abas inferiores: **Aulas**, **Materiais** e **Anotações** (auto-save no Room vinculado ao ID da aula).
@@ -42,7 +54,7 @@ Como a DIO.me não disponibiliza uma documentação pública oficial de API, o a
 - Kotlin 2.0 + Jetpack Compose (BOM) + Material 3 + Navigation Compose
 - Room (KSP) + DataStore Preferences + Jetpack Security (`EncryptedSharedPreferences`)
 - OkHttp3 + Retrofit + Kotlinx Serialization + Coroutines/Flow
-- Coil Compose + Android YouTube Player (`core:12.1.1`)
+- Coil Compose + Android YouTube Player (`core:13.1.0`)
 
 ## Como Compilar e Contribuir
 

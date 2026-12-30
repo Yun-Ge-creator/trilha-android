@@ -213,6 +213,26 @@ class RemoteDioRepository(
         }
     }
 
+    /**
+     * Fetches lesson contents (YouTube codes, direct hermes.dio.me MP4 streams, PDF slides)
+     * directly from the verified sms.dio.me endpoint for any known lesson UUID.
+     */
+    suspend fun fetchLessonContents(lessonId: String): Result<CourseTrack> = withContext(Dispatchers.IO) {
+        runCatching {
+            val response = apiService.fetchLessonContents(lessonId)
+            if (!response.isSuccessful) {
+                error("HTTP ${response.code()} ao buscar conteúdos da aula $lessonId")
+            }
+            val sourceUrl = "https://sms.dio.me/api/lessons/$lessonId/contents/"
+            val body = response.body().orEmpty()
+            val mapped = DioDtoMapper.mapRealLessonsToTrack(
+                dtoList = body,
+                sourceUrl = sourceUrl
+            ) ?: error("Nenhum conteúdo de vídeo retornado para a aula $lessonId")
+            attachLessonsTrack(mapped, sourceUrl)
+        }
+    }
+
     private fun mergeModulesTrack(incoming: CourseTrack): CourseTrack {
         val current = rawRemoteTracks.value.firstOrNull { it.id == incoming.id }
         val merged = if (current == null) {
@@ -240,9 +260,13 @@ class RemoteDioRepository(
     private fun attachLessonsTrack(lessonsTrack: CourseTrack, sourceUrl: String): CourseTrack {
         val newLessons = lessonsTrack.allLessons
         val slugFromUrl = DioDtoMapper.extractTrackSlugFromUrl(sourceUrl)
+        val lessonIdFromUrl = DioDtoMapper.extractLessonIdFromUrl(sourceUrl)
         val matchedTrack = rawRemoteTracks.value.firstOrNull { existing ->
             (slugFromUrl != null && existing.id == "dio-track-$slugFromUrl") ||
-                existing.modules.any { mod -> mod.id.isNotBlank() && sourceUrl.contains(mod.id) }
+                (lessonIdFromUrl != null && existing.sourceUrl.contains(lessonIdFromUrl, ignoreCase = true)) ||
+                existing.modules.any { mod ->
+                    mod.id.isNotBlank() && sourceUrl.contains(mod.id, ignoreCase = true)
+                }
         }
 
         if (matchedTrack == null) {
@@ -251,9 +275,9 @@ class RemoteDioRepository(
         }
 
         val updatedModules = matchedTrack.modules.mapIndexed { idx, mod ->
-            val idMatch = mod.id.isNotBlank() && sourceUrl.contains(mod.id)
+            val idMatch = mod.id.isNotBlank() && sourceUrl.contains(mod.id, ignoreCase = true)
             val shouldAttach = idMatch || (matchedTrack.modules.none { m ->
-                m.id.isNotBlank() && sourceUrl.contains(m.id)
+                m.id.isNotBlank() && sourceUrl.contains(m.id, ignoreCase = true)
             } && idx == 0)
             if (shouldAttach) {
                 mod.copy(
