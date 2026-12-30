@@ -105,10 +105,16 @@ object WebViewJsHooks {
             if (window.__dioApiInspectorInstalled) return;
             window.__dioApiInspectorInstalled = true;
 
-            function shouldCapture(url, contentType, body) {
+            function shouldCapture(method, url, contentType, body) {
                 if (!url) return false;
                 var lowerUrl = String(url).toLowerCase();
                 if (/\.(png|jpg|jpeg|gif|svg|webp|woff2?|ttf|css|ico)(\?|$)/.test(lowerUrl)) return false;
+                var upperMethod = String(method || 'GET').toUpperCase();
+                if (upperMethod === 'POST' || upperMethod === 'PUT' || upperMethod === 'PATCH') {
+                    if (/dio\.me/i.test(lowerUrl) && /(complete|finish|progress|lesson|content|activity|done|status|track|course|bootcamp)/i.test(lowerUrl)) {
+                        return true;
+                    }
+                }
                 var ct = (contentType || '').toLowerCase();
                 if (ct.indexOf('json') !== -1) return true;
                 var trimmed = (body || '').trim();
@@ -137,10 +143,14 @@ object WebViewJsHooks {
                             var clone = response.clone();
                             var ct = clone.headers ? (clone.headers.get('content-type') || '') : '';
                             clone.text().then(function(text) {
-                                if (shouldCapture(reqUrl, ct, text)) {
+                                if (shouldCapture(method, reqUrl, ct, text)) {
                                     emit(method, reqUrl, response.status, text, 'fetch');
                                 }
-                            }).catch(function() {});
+                            }).catch(function() {
+                                if (shouldCapture(method, reqUrl, ct, '')) {
+                                    emit(method, reqUrl, response.status, '', 'fetch');
+                                }
+                            });
                         } catch (e) {}
                         return response;
                     });
@@ -160,8 +170,9 @@ object WebViewJsHooks {
                         try {
                             var ct = this.getResponseHeader('content-type') || '';
                             var text = typeof this.responseText === 'string' ? this.responseText : '';
-                            if (shouldCapture(this.__dioUrl, ct, text)) {
-                                emit(this.__dioMethod || 'GET', this.__dioUrl || '', this.status, text, 'xhr');
+                            var method = this.__dioMethod || 'GET';
+                            if (shouldCapture(method, this.__dioUrl, ct, text)) {
+                                emit(method, this.__dioUrl || '', this.status, text, 'xhr');
                             }
                         } catch (e) {}
                     });

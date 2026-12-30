@@ -71,7 +71,8 @@ data class CourseTrack(
     val accentHex: Long = 0xFFE4105D,
     val isFavorite: Boolean = false,
     val modules: List<CourseModule> = emptyList(),
-    val sourceUrl: String = "https://web.dio.me"
+    val sourceUrl: String = "https://web.dio.me",
+    val remoteSlug: String = ""
 ) {
     val allLessons: List<Lesson> get() = modules.flatMap { it.lessons }
     val totalLessons: Int get() = modules.sumOf { it.totalCount }

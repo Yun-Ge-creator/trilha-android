@@ -41,5 +41,7 @@ data class UserPreferences(
     val defaultPlaybackSpeed: PlaybackSpeedOption = PlaybackSpeedOption.X1,
     val preferExternalYouTube: Boolean = false,
     val customApiBaseUrl: String = "https://web.dio.me/api/",
-    val customTracksEndpoint: String = ""
+    val customTracksEndpoint: String = "",
+    val customCompleteMethod: String = "POST",
+    val customCompleteEndpointTemplate: String = ""
 )

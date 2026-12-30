@@ -13,11 +13,15 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -184,7 +188,13 @@ fun DioNativeNavHost(container: AppContainer) {
                 val trackId = Uri.decode(entry.arguments?.getString("trackId").orEmpty())
                 val vm: CourseDetailViewModel = viewModel(
                     key = "detail-$trackId",
-                    factory = CourseDetailViewModel.Factory(trackId, container.dioRepository)
+                    factory = CourseDetailViewModel.Factory(
+                        trackId = trackId,
+                        dioRepository = container.dioRepository,
+                        onEnsureModulesLoaded = { id ->
+                            container.remoteDioRepository.ensureTrackModulesLoaded(id)
+                        }
+                    )
                 )
                 CourseDetailScreen(
                     viewModel = vm,
@@ -200,6 +210,19 @@ fun DioNativeNavHost(container: AppContainer) {
                     navArgument("lessonId") { type = NavType.StringType }
                 )
             ) { entry ->
+                val context = LocalContext.current
+                val syncMsg by container.remoteDioRepository.lastCompletionSyncMessage.collectAsState()
+                LaunchedEffect(syncMsg) {
+                    val message = syncMsg
+                    if (!message.isNullOrBlank()) {
+                        Toast.makeText(
+                            context,
+                            message,
+                            Toast.LENGTH_LONG
+                        ).show()
+                        container.remoteDioRepository.clearCompletionSyncMessage()
+                    }
+                }
                 val trackId = Uri.decode(entry.arguments?.getString("trackId").orEmpty())
                 val lessonId = Uri.decode(entry.arguments?.getString("lessonId").orEmpty())
                 val vm: LessonViewModel = viewModel(

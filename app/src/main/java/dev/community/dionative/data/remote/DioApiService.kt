@@ -3,16 +3,28 @@ package dev.community.dionative.data.remote
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.GET
+import retrofit2.http.PATCH
+import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Url
 
 /**
  * Retrofit service for verified DIO endpoints discovered by the community via the
- * built-in API Inspector, plus dynamic URL fetching for custom mapped endpoints.
+ * built-in API Inspector, plus dynamic URL methods for custom mapped endpoints.
  */
 interface DioApiService {
     @GET
     suspend fun fetchRawJson(@Url fullUrl: String): Response<ResponseBody>
+
+    @POST
+    suspend fun postDynamic(@Url fullUrl: String): Response<ResponseBody>
+
+    @PUT
+    suspend fun putDynamic(@Url fullUrl: String): Response<ResponseBody>
+
+    @PATCH
+    suspend fun patchDynamic(@Url fullUrl: String): Response<ResponseBody>
 
     /**
      * Verified endpoint:

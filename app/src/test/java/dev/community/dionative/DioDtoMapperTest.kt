@@ -209,4 +209,28 @@ class DioDtoMapperTest {
         assertEquals("dio-lesson-$sampleLessonId", track.id)
         assertEquals(url, track.sourceUrl)
     }
+
+    @Test
+    fun detectsAndTemplatizesCompletionEndpoints() {
+        val sampleUser = "00000000-0000-0000-0000-000000000001"
+        val sampleLesson = "00000000-0000-0000-0000-000000000002"
+        val sampleContent = "00000000-0000-0000-0000-000000000003"
+        val url = "https://sms.dio.me/api/users/$sampleUser/lessons/$sampleLesson/contents/$sampleContent/complete"
+
+        assertTrue(DioDtoMapper.isLikelyCompletionCall("POST", url))
+        assertTrue(DioDtoMapper.isLikelyCompletionCall("PATCH", url))
+        assertEquals("CONCLUIR?", DioDtoMapper.classifyApiCall("POST", url, ""))
+
+        val template = DioDtoMapper.templatizeCompletionUrl(url, knownUserId = sampleUser)
+        assertEquals(
+            "https://sms.dio.me/api/users/{userId}/lessons/{lessonId}/contents/{contentId}/complete",
+            template
+        )
+
+        val apiStyleUrl = "https://sms.dio.me/api/lessons/$sampleLesson/contents/$sampleContent/complete"
+        assertEquals(
+            "https://sms.dio.me/api/lessons/{lessonId}/contents/{contentId}/complete",
+            DioDtoMapper.templatizeCompletionUrl(apiStyleUrl)
+        )
+    }
 }

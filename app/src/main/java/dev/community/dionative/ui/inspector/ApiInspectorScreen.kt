@@ -343,15 +343,33 @@ fun ApiInspectorScreen(
                                 },
                                 onMapAsTracksEndpoint = {
                                     scope.launch {
-                                        preferencesStorage.setCustomEndpointConfig(
-                                            baseUrl = "https://web.dio.me/",
-                                            tracksEndpoint = call.url
-                                        )
-                                        Toast.makeText(
-                                            context,
-                                            "Endpoint salvo no RemoteDioRepository!",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        val isWriteCall = call.method.uppercase() in setOf("POST", "PUT", "PATCH")
+                                        if (isWriteCall) {
+                                            val template = dev.community.dionative.data.remote.DioDtoMapper
+                                                .templatizeCompletionUrl(
+                                                    url = call.url,
+                                                    knownUserId = sessionStorage.currentSession().userId
+                                                )
+                                            preferencesStorage.setCustomCompleteEndpointConfig(
+                                                method = call.method,
+                                                endpointTemplate = template
+                                            )
+                                            Toast.makeText(
+                                                context,
+                                                "Conclusão configurada: ${call.method} $template",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        } else {
+                                            preferencesStorage.setCustomEndpointConfig(
+                                                baseUrl = "https://web.dio.me/",
+                                                tracksEndpoint = call.url
+                                            )
+                                            Toast.makeText(
+                                                context,
+                                                "Endpoint salvo no RemoteDioRepository!",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                     }
                                 }
                             )
@@ -376,8 +394,13 @@ private fun ApiCallCard(
         else -> DioAmber
     }
 
-    val mappedBadge = remember(call.responseBody) {
-        dev.community.dionative.data.remote.DioDtoMapper.classifyApiPayload(call.responseBody)
+    val isWriteCall = call.method.uppercase() in setOf("POST", "PUT", "PATCH")
+    val mappedBadge = remember(call.method, call.url, call.responseBody) {
+        dev.community.dionative.data.remote.DioDtoMapper.classifyApiCall(
+            method = call.method,
+            url = call.url,
+            rawJson = call.responseBody
+        )
     }
 
     Column(
@@ -387,7 +410,11 @@ private fun ApiCallCard(
             .background(DioSurface)
             .border(
                 1.dp,
-                if (mappedBadge != null) DioEmerald.copy(alpha = 0.55f) else DioBorder,
+                when {
+                    mappedBadge == "CONCLUIR?" -> DioAmber.copy(alpha = 0.6f)
+                    mappedBadge != null -> DioEmerald.copy(alpha = 0.55f)
+                    else -> DioBorder
+                },
                 RoundedCornerShape(14.dp)
             )
             .clickable { expanded = !expanded }
@@ -412,7 +439,7 @@ private fun ApiCallCard(
                     Text(
                         text = mappedBadge,
                         style = MaterialTheme.typography.labelSmall,
-                        color = DioEmerald
+                        color = if (mappedBadge == "CONCLUIR?") DioAmber else DioEmerald
                     )
                 }
             }
@@ -470,7 +497,10 @@ private fun ApiCallCard(
                     contentDescription = null,
                     modifier = Modifier.padding(end = 6.dp)
                 )
-                Text("Usar Endpoint", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = if (isWriteCall) "Usar p/ Concluir" else "Usar Endpoint",
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
         }
     }

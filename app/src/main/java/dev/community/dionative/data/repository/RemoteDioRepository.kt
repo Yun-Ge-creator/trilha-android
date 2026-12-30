@@ -19,8 +19,13 @@ import dev.community.dionative.domain.model.LessonStatus
 import dev.community.dionative.domain.model.ScrapedCourseSnapshot
 import dev.community.dionative.domain.repository.DioRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -29,9 +34,10 @@ import kotlinx.serialization.json.Json
 
 /**
  * Real-mode DioRepository backed by:
- * 1. Mapped REST endpoint via Retrofit + OkHttp AuthInterceptor (using user's encrypted session).
- * 2. Intelligent fallback via HeadlessDomScraper when no endpoint is mapped yet or if the REST
- *    contract changes.
+ * 1. Verified sms.dio.me endpoints via Retrofit + OkHttp AuthInterceptor (using user's encrypted session).
+ * 2. Automatic parallel module hydration for tracks/courses with known slugs.
+ * 3. Configurable completion sync template (POST/PUT/PATCH) without guessing undocumented write paths.
+ * 4. Intelligent fallback via HeadlessDomScraper when no endpoint is mapped yet or if a REST contract changes.
  * Local lesson completion and favorites are overlaid from Room.
  */
 class RemoteDioRepository(
@@ -45,6 +51,13 @@ class RemoteDioRepository(
 ) : DioRepository {
 
     private val rawRemoteTracks = MutableStateFlow<List<CourseTrack>>(emptyList())
+
+    private val _lastCompletionSyncMessage = MutableStateFlow<String?>(null)
+    val lastCompletionSyncMessage: StateFlow<String?> = _lastCompletionSyncMessage.asStateFlow()
+
+    fun clearCompletionSyncMessage() {
+        _lastCompletionSyncMessage.value = null
+    }
 
     override fun observeTracks(): Flow<List<CourseTrack>> {
         return combine(
@@ -97,6 +110,18 @@ class RemoteDioRepository(
             val realCourses = coursesResult.getOrNull().orEmpty()
             if (realCourses.isNotEmpty()) {
                 mergeCoursesList(realCourses)
+                // Automatically hydrate modules for any course/track slug without blocking the whole list
+                coroutineScope {
+                    realCourses
+                        .filter { it.remoteSlug.isNotBlank() }
+                        .take(8)
+                        .map { course ->
+                            async {
+                                fetchModulesForSlug(course.remoteSlug)
+                            }
+                        }
+                        .awaitAll()
+                }
                 return@withContext Result.success(Unit)
             }
         }
@@ -234,22 +259,29 @@ class RemoteDioRepository(
     }
 
     private fun mergeModulesTrack(incoming: CourseTrack): CourseTrack {
-        val current = rawRemoteTracks.value.firstOrNull { it.id == incoming.id }
+        val current = rawRemoteTracks.value.firstOrNull { existing ->
+            existing.id == incoming.id ||
+                (incoming.remoteSlug.isNotBlank() && existing.remoteSlug == incoming.remoteSlug)
+        }
         val merged = if (current == null) {
             incoming
         } else {
             val existingById = current.modules.associateBy { it.id }
             val mergedModules = incoming.modules.map { mod ->
                 val prev = existingById[mod.id]
+                val rekeyed = mod.copy(trackId = current.id)
                 if (prev != null && prev.lessons.isNotEmpty()) {
-                    mod.copy(lessons = prev.lessons)
+                    rekeyed.copy(
+                        lessons = prev.lessons.map { it.copy(trackId = current.id) }
+                    )
                 } else {
-                    mod
+                    rekeyed
                 }
             }
-            incoming.copy(
-                title = current.title.ifBlank { incoming.title },
+            current.copy(
+                subtitle = incoming.subtitle.ifBlank { current.subtitle },
                 thumbnailUrl = current.thumbnailUrl.ifBlank { incoming.thumbnailUrl },
+                remoteSlug = current.remoteSlug.ifBlank { incoming.remoteSlug },
                 modules = mergedModules
             )
         }
@@ -312,11 +344,45 @@ class RemoteDioRepository(
         rawRemoteTracks.value = listOf(track) + existing
     }
 
+    /**
+     * Automatically fetches modules (for track/course slugs) or lesson contents (for lesson UUIDs)
+     * when opening a real course/track whose modules or lessons are still empty.
+     */
+    suspend fun ensureTrackModulesLoaded(trackId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val current = rawRemoteTracks.value.firstOrNull { it.id == trackId }
+            ?: return@withContext Result.success(Unit)
+
+        if (current.modules.isNotEmpty() && current.allLessons.isNotEmpty()) {
+            return@withContext Result.success(Unit)
+        }
+
+        val slug = current.remoteSlug.ifBlank {
+            DioDtoMapper.extractTrackSlugFromUrl(current.sourceUrl).orEmpty()
+        }
+        if (slug.isNotBlank() && current.modules.isEmpty()) {
+            val result = fetchModulesForSlug(slug)
+            if (result.isSuccess) {
+                return@withContext Result.success(Unit)
+            }
+        }
+
+        val lessonId = DioDtoMapper.extractLessonIdFromUrl(current.sourceUrl)
+        if (!lessonId.isNullOrBlank() && current.allLessons.isEmpty()) {
+            val result = fetchLessonContents(lessonId)
+            if (result.isSuccess) {
+                return@withContext Result.success(Unit)
+            }
+        }
+
+        Result.failure(IllegalStateException("Módulos ainda não disponíveis via API para este item."))
+    }
+
     override suspend fun updateLessonStatus(
         trackId: String,
         lessonId: String,
         status: LessonStatus
     ) {
+        // 1. Always save locally first (offline-first, instant UI)
         progressDao.upsert(
             LessonProgressEntity(
                 lessonId = lessonId,
@@ -325,7 +391,52 @@ class RemoteDioRepository(
                 updatedAtEpochMs = System.currentTimeMillis()
             )
         )
+
+        // 2. When marking COMPLETED in Real mode, sync to DIO if a verified completion endpoint template is mapped
+        if (status != LessonStatus.COMPLETED) return
+        val session = sessionStorage.currentSession()
+        val prefs = preferencesStorage.preferencesFlow.first()
+        if (!session.isAuthenticated) return
+
+        val template = prefs.customCompleteEndpointTemplate.trim()
+        if (template.isBlank()) {
+            _lastCompletionSyncMessage.value =
+                "Salvo localmente! Para sincronizar na DIO, mapeie o POST/PATCH de conclusão no Inspetor de API."
+            return
+        }
+
+        val resolvedUrl = resolveCompletionUrl(
+            template = template,
+            lessonId = lessonId,
+            userId = session.userId
+        )
+        val syncResult = withContext(Dispatchers.IO) {
+            runCatching {
+                val response = when (prefs.customCompleteMethod.uppercase()) {
+                    "PUT" -> apiService.putDynamic(resolvedUrl)
+                    "PATCH" -> apiService.patchDynamic(resolvedUrl)
+                    else -> apiService.postDynamic(resolvedUrl)
+                }
+                if (!response.isSuccessful) {
+                    error("HTTP ${response.code()}")
+                }
+            }
+        }
+
+        _lastCompletionSyncMessage.value = syncResult.fold(
+            onSuccess = { "Aula concluída e sincronizada na DIO.me ✓" },
+            onFailure = { err -> "Salvo localmente (falha ao sincronizar na DIO: ${err.message})" }
+        )
     }
+
+    internal fun resolveCompletionUrl(
+        template: String,
+        lessonId: String,
+        userId: String
+    ): String = template
+        .replace("{contentId}", lessonId)
+        .replace("{lessonId}", lessonId)
+        .replace("{userId}", userId)
 
     override suspend fun toggleFavorite(trackId: String) {
         if (favoriteDao.isFavorite(trackId)) {

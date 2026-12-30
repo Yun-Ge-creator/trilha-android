@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,6 +67,7 @@ fun CourseDetailScreen(
     onOpenLesson: (trackId: String, lessonId: String) -> Unit
 ) {
     val track by viewModel.track.collectAsState()
+    val isLoadingModules by viewModel.isLoadingModules.collectAsState()
     val expandedModules = remember { mutableStateMapOf<String, Boolean>() }
 
     Scaffold(
@@ -85,6 +87,13 @@ fun CourseDetailScreen(
                 },
                 actions = {
                     if (track != null) {
+                        IconButton(onClick = viewModel::refreshModules) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Rounded.Refresh,
+                                contentDescription = "Atualizar módulos",
+                                tint = DioTextPrimary
+                            )
+                        }
                         IconButton(onClick = viewModel::toggleFavorite) {
                             Icon(
                                 imageVector = if (track!!.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -124,6 +133,15 @@ fun CourseDetailScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (isLoadingModules) {
+                item {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = DioViolet,
+                        trackColor = DioSurface
+                    )
+                }
+            }
             // Header card with overall progress % and primary "Continuar de onde parei" CTA
             item {
                 Column(

@@ -33,7 +33,9 @@ class PreferencesStorage(private val context: Context) {
                 ?: PlaybackSpeedOption.X1,
             preferExternalYouTube = prefs[KEY_PREFER_EXTERNAL_YT] ?: false,
             customApiBaseUrl = prefs[KEY_API_BASE_URL] ?: "https://web.dio.me/api/",
-            customTracksEndpoint = prefs[KEY_TRACKS_ENDPOINT] ?: ""
+            customTracksEndpoint = prefs[KEY_TRACKS_ENDPOINT] ?: "",
+            customCompleteMethod = prefs[KEY_COMPLETE_METHOD] ?: "POST",
+            customCompleteEndpointTemplate = prefs[KEY_COMPLETE_TEMPLATE] ?: ""
         )
     }
 
@@ -60,6 +62,13 @@ class PreferencesStorage(private val context: Context) {
         }
     }
 
+    suspend fun setCustomCompleteEndpointConfig(method: String, endpointTemplate: String) {
+        context.userPreferencesDataStore.edit {
+            it[KEY_COMPLETE_METHOD] = method.trim().uppercase().ifBlank { "POST" }
+            it[KEY_COMPLETE_TEMPLATE] = endpointTemplate.trim()
+        }
+    }
+
     companion object {
         private val KEY_DATA_SOURCE_MODE = stringPreferencesKey("data_source_mode")
         private val KEY_PLAYER_QUALITY = stringPreferencesKey("player_quality")
@@ -67,5 +76,7 @@ class PreferencesStorage(private val context: Context) {
         private val KEY_PREFER_EXTERNAL_YT = booleanPreferencesKey("prefer_external_yt")
         private val KEY_API_BASE_URL = stringPreferencesKey("custom_api_base_url")
         private val KEY_TRACKS_ENDPOINT = stringPreferencesKey("custom_tracks_endpoint")
+        private val KEY_COMPLETE_METHOD = stringPreferencesKey("custom_complete_method")
+        private val KEY_COMPLETE_TEMPLATE = stringPreferencesKey("custom_complete_template")
     }
 }

@@ -355,11 +355,57 @@ object DioDtoMapper {
         return LESSON_ID_REGEX.find(url)?.groupValues?.getOrNull(1)?.lowercase()
     }
 
+    private val UUID_REGEX = Regex(
+        """[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"""
+    )
+
+    private val COMPLETION_KEYWORDS_REGEX = Regex(
+        """(complete|finish|progress|done|check|watched)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isLikelyCompletionCall(method: String, url: String): Boolean {
+        val m = method.trim().uppercase()
+        if (m != "POST" && m != "PUT" && m != "PATCH") return false
+        return url.contains("dio.me", ignoreCase = true) && COMPLETION_KEYWORDS_REGEX.containsMatchIn(url)
+    }
+
+    /**
+     * Converts a captured completion URL into a community-reusable template by replacing
+     * the user's UUID with {userId} and lesson/content UUIDs with {lessonId}/{contentId}.
+     */
+    fun templatizeCompletionUrl(url: String, knownUserId: String = ""): String {
+        var result = url.trim()
+        if (knownUserId.isNotBlank()) {
+            result = result.replace(knownUserId, "{userId}", ignoreCase = true)
+        }
+        result = result.replace(
+            Regex("""(/users/)$UUID_REGEX""", RegexOption.IGNORE_CASE),
+            "$1{userId}"
+        )
+        result = result.replace(
+            Regex("""(/lessons/)$UUID_REGEX""", RegexOption.IGNORE_CASE),
+            "$1{lessonId}"
+        )
+        result = result.replace(
+            Regex("""(/contents/)$UUID_REGEX""", RegexOption.IGNORE_CASE),
+            "$1{contentId}"
+        )
+        // Any remaining standalone UUID is likely the contentId being marked completed
+        result = result.replace(UUID_REGEX, "{contentId}")
+        return result
+    }
+
     fun classifyApiPayload(rawJson: String): String? = when {
         looksLikeRealCoursesJson(rawJson) -> "CURSOS ✓"
         looksLikeRealModulesJson(rawJson) -> "MÓDULOS ✓"
         looksLikeRealLessonsJson(rawJson) -> "AULAS ✓"
         else -> null
+    }
+
+    fun classifyApiCall(method: String, url: String, rawJson: String): String? {
+        if (isLikelyCompletionCall(method, url)) return "CONCLUIR?"
+        return classifyApiPayload(rawJson)
     }
 
     fun looksLikeRealCoursesJson(rawJson: String): Boolean {
@@ -395,7 +441,8 @@ object DioDtoMapper {
                 thumbnailUrl = dto.badge?.trim().orEmpty(),
                 accentHex = 0xFFE4105D,
                 modules = emptyList(),
-                sourceUrl = "https://web.dio.me/"
+                sourceUrl = "https://web.dio.me/",
+                remoteSlug = dto.slug.trim()
             )
         }
     }
@@ -456,7 +503,8 @@ object DioDtoMapper {
             thumbnailUrl = "",
             accentHex = 0xFF7B61FF,
             modules = mappedModules,
-            sourceUrl = "https://web.dio.me/track/$slug"
+            sourceUrl = "https://web.dio.me/track/$slug",
+            remoteSlug = slug
         )
     }
 
