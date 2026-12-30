@@ -62,4 +62,70 @@ class DioDtoMapperTest {
         assertEquals(LessonStatus.COMPLETED, lesson.status)
         assertEquals(1, lesson.materials.size)
     }
+
+    @Test
+    fun parsesRealDioLessonArraySchemaAndDuration() {
+        val rawJson = """
+            [
+              {
+                "id": "7b44aa9e-156a-4a05-a702-fb906cc69020",
+                "active": true,
+                "name": "O que é um sistema operacional",
+                "type": "video",
+                "slug": "o-que-e-um-sistema-operacional",
+                "content": "https://hermes.dio.me/contents/video/1483fd02-d7e1-4d38-9851-c6f59d37d964.mp4",
+                "completed": false,
+                "youtube_code": "QjLNDmctaog",
+                "youtube_url": null,
+                "pdf_url": "https://hermes.dio.me/contents/slides/exemplo.pdf",
+                "subtitles": [],
+                "duration": "07:45"
+              },
+              {
+                "id": "841345d0-ec6e-4b2f-8645-9f06aa769268",
+                "active": true,
+                "name": "O que é o Linux",
+                "type": "video",
+                "slug": "o-que-e-o-linux",
+                "content": "https://hermes.dio.me/contents/video/f2d29791-34f3-45ec-a74f-82077db4cdaa.mp4",
+                "completed": true,
+                "youtube_code": "T2t3L97t5C8",
+                "youtube_url": null,
+                "pdf_url": null,
+                "subtitles": [],
+                "duration": "14:44"
+              }
+            ]
+        """.trimIndent()
+
+        assertTrue(DioDtoMapper.looksLikeRealLessonsJson(rawJson))
+
+        val track = DioDtoMapper.tryParseRealLessons(
+            json = json,
+            rawJson = rawJson,
+            sourceUrl = "https://web.dio.me/"
+        )!!
+
+        assertEquals(2, track.totalLessons)
+        assertEquals(50, track.progressPercent)
+
+        val first = track.allLessons[0]
+        assertEquals("O que é um sistema operacional", first.title)
+        assertEquals("QjLNDmctaog", first.youtubeVideoId)
+        assertEquals(
+            "https://hermes.dio.me/contents/video/1483fd02-d7e1-4d38-9851-c6f59d37d964.mp4",
+            first.videoUrl
+        )
+        assertEquals(8, first.durationMinutes)
+        assertEquals(LessonStatus.PENDING, first.status)
+        assertEquals(1, first.materials.size)
+        assertEquals("PDF", first.materials.first().type)
+
+        val second = track.allLessons[1]
+        assertEquals("T2t3L97t5C8", second.youtubeVideoId)
+        assertEquals(15, second.durationMinutes)
+        assertEquals(LessonStatus.COMPLETED, second.status)
+        assertEquals(1, DioDtoMapper.parseDurationMinutes("00:20"))
+        assertEquals(75, DioDtoMapper.parseDurationMinutes("01:14:44"))
+    }
 }

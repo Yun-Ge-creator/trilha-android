@@ -237,7 +237,17 @@ fun DioNativeNavHost(container: AppContainer) {
                         }
                         navController.popBackStack()
                     },
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onApiCaptured = { method, url, status, body, source ->
+                        container.apiInspectorBus.recordApiCall(
+                            method = method,
+                            url = url,
+                            statusCode = status,
+                            responseBody = body,
+                            source = source
+                        )
+                        container.remoteDioRepository.ingestRawApiJson(body, url)
+                    }
                 )
             }
 

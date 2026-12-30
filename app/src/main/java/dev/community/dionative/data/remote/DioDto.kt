@@ -8,6 +8,8 @@ import dev.community.dionative.domain.model.LessonMaterial
 import dev.community.dionative.domain.model.LessonStatus
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlin.math.abs
 
 @Serializable
 data class DioTracksEnvelopeDto(
@@ -58,6 +60,38 @@ data class DioMaterialDto(
     val type: String = "Link"
 )
 
+/**
+ * Real lesson item schema observed from DIO.me JSON API responses:
+ * {
+ *   "id": "uuid",
+ *   "active": true,
+ *   "name": "O que é um sistema operacional",
+ *   "type": "video",
+ *   "slug": "o-que-e-um-sistema-operacional",
+ *   "content": "https://hermes.dio.me/contents/video/....mp4",
+ *   "completed": false,
+ *   "youtube_code": "QjLNDmctaog",
+ *   "youtube_url": null,
+ *   "pdf_url": null,
+ *   "subtitles": [],
+ *   "duration": "07:45"
+ * }
+ */
+@Serializable
+data class DioRealLessonDto(
+    val id: String = "",
+    val active: Boolean = true,
+    val name: String = "",
+    val type: String = "video",
+    val slug: String = "",
+    val content: String? = null,
+    val completed: Boolean = false,
+    @SerialName("youtube_code") val youtubeCode: String? = null,
+    @SerialName("youtube_url") val youtubeUrl: String? = null,
+    @SerialName("pdf_url") val pdfUrl: String? = null,
+    val duration: String? = null
+)
+
 object DioDtoMapper {
 
     fun mapEnvelope(envelope: DioTracksEnvelopeDto): List<CourseTrack> {
@@ -80,6 +114,9 @@ object DioDtoMapper {
                 val extractedVideoId = YouTubeUrlParser.extractVideoId(lesDto.youtubeId)
                     ?: YouTubeUrlParser.extractVideoId(lesDto.videoUrl)
                     ?: ""
+                val directVideo = lesDto.videoUrl
+                    .takeIf { it.startsWith("http") && extractedVideoId.isBlank() }
+                    .orEmpty()
                 Lesson(
                     id = lessonId,
                     moduleId = moduleId,
@@ -98,7 +135,8 @@ object DioDtoMapper {
                             type = mat.type.ifBlank { "Link" }
                         )
                     },
-                    order = lesIdx
+                    order = lesIdx,
+                    videoUrl = directVideo
                 )
             }
             CourseModule(
@@ -122,12 +160,149 @@ object DioDtoMapper {
         return CourseTrack(
             id = trackId,
             title = dto.title.trim(),
-            subtitle = dto.subtitle.ifBlank { dto.description }.ifBlank { "Trilha sincronizada da sua conta DIO.me" },
+            subtitle = dto.subtitle.ifBlank { dto.description }
+                .ifBlank { "Trilha sincronizada da sua conta DIO.me" },
             category = dto.category.ifBlank { "Formação" },
             level = dto.level.ifBlank { "Intermediário" },
             thumbnailUrl = resolvedThumb,
             modules = mappedModules,
             sourceUrl = dto.url.ifBlank { "https://web.dio.me" }
         )
+    }
+
+    /**
+     * Quickly detects whether a raw JSON payload matches DIO's real lessons array schema.
+     */
+    fun looksLikeRealLessonsJson(rawJson: String): Boolean {
+        val trimmed = rawJson.trimStart()
+        if (!trimmed.startsWith("[")) return false
+        return trimmed.contains("\"youtube_code\"")
+            || trimmed.contains("hermes.dio.me/contents/")
+            || (trimmed.contains("\"slug\"") && trimmed.contains("\"duration\"") && trimmed.contains("\"completed\""))
+    }
+
+    /**
+     * Parses a real DIO lessons JSON array into a CourseTrack ready for the native UI.
+     */
+    fun tryParseRealLessons(
+        json: Json,
+        rawJson: String,
+        sourceUrl: String,
+        fallbackTitle: String = ""
+    ): CourseTrack? {
+        if (!looksLikeRealLessonsJson(rawJson)) return null
+        val dtoList = runCatching {
+            json.decodeFromString<List<DioRealLessonDto>>(rawJson.trim())
+        }.getOrNull() ?: return null
+        return mapRealLessonsToTrack(dtoList, sourceUrl, fallbackTitle)
+    }
+
+    fun mapRealLessonsToTrack(
+        dtoList: List<DioRealLessonDto>,
+        sourceUrl: String,
+        fallbackTitle: String = ""
+    ): CourseTrack? {
+        val activeLessons = dtoList.filter { it.active && it.name.isNotBlank() }
+        if (activeLessons.isEmpty()) return null
+
+        val keySeed = activeLessons.first().id.ifBlank { sourceUrl }
+        val trackId = "dio-lessons-${abs(keySeed.hashCode())}"
+        val moduleId = "$trackId-mod-0"
+
+        val mappedLessons = activeLessons.mapIndexed { idx, dto ->
+            val lessonId = dto.id.ifBlank { "$moduleId-les-$idx" }
+            val youtubeId = YouTubeUrlParser.extractVideoId(dto.youtubeCode)
+                ?: YouTubeUrlParser.extractVideoId(dto.youtubeUrl)
+                ?: ""
+            val directMp4 = dto.content
+                ?.trim()
+                ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                .orEmpty()
+            val materials = buildList {
+                val pdf = dto.pdfUrl?.trim().orEmpty()
+                if (pdf.startsWith("http://") || pdf.startsWith("https://")) {
+                    add(
+                        LessonMaterial(
+                            id = "$lessonId-pdf",
+                            title = "Slides / PDF da Aula",
+                            url = pdf,
+                            type = "PDF"
+                        )
+                    )
+                }
+            }
+            val durationMin = parseDurationMinutes(dto.duration)
+            val status = if (dto.completed) LessonStatus.COMPLETED else LessonStatus.PENDING
+            val descriptionParts = buildList {
+                add("Tipo: ${dto.type.replaceFirstChar { it.uppercase() }}")
+                if (!dto.duration.isNullOrBlank()) add("Duração: ${dto.duration}")
+                if (youtubeId.isNotBlank() && directMp4.isNotBlank()) {
+                    add("YouTube + MP4 direto disponíveis")
+                } else if (directMp4.isNotBlank()) {
+                    add("Vídeo MP4 direto disponível")
+                }
+            }
+
+            Lesson(
+                id = lessonId,
+                moduleId = moduleId,
+                trackId = trackId,
+                title = dto.name.trim(),
+                description = descriptionParts.joinToString(" · "),
+                youtubeVideoId = youtubeId,
+                durationMinutes = durationMin,
+                status = status,
+                materials = materials,
+                order = idx + 1,
+                lessonUrl = sourceUrl.ifBlank { "https://web.dio.me/" },
+                videoUrl = directMp4
+            )
+        }
+
+        val firstVideoId = mappedLessons.firstOrNull { it.youtubeVideoId.isNotBlank() }?.youtubeVideoId
+        val resolvedTitle = fallbackTitle.ifBlank {
+            val firstTitle = mappedLessons.first().title
+            "Aulas DIO · $firstTitle"
+        }
+
+        return CourseTrack(
+            id = trackId,
+            title = resolvedTitle,
+            subtitle = "${mappedLessons.size} aula(s) real(is) sincronizada(s) da sua conta DIO.me",
+            category = "DIO.me · Real",
+            level = "Sua Conta",
+            thumbnailUrl = firstVideoId?.let { YouTubeUrlParser.buildThumbnailUrl(it) }.orEmpty(),
+            accentHex = 0xFFE4105D,
+            modules = listOf(
+                CourseModule(
+                    id = moduleId,
+                    trackId = trackId,
+                    title = "Aulas Capturadas",
+                    subtitle = "${mappedLessons.size} vídeo(s)",
+                    lessons = mappedLessons
+                )
+            ),
+            sourceUrl = sourceUrl.ifBlank { "https://web.dio.me/" }
+        )
+    }
+
+    /**
+     * Parses duration strings like "07:45", "14:44", or "01:12:30" into rounded minutes.
+     */
+    fun parseDurationMinutes(rawDuration: String?): Int {
+        if (rawDuration.isNullOrBlank()) return 10
+        val parts = rawDuration.trim().split(":").mapNotNull { it.toIntOrNull() }
+        return when (parts.size) {
+            2 -> {
+                val (min, sec) = parts
+                (min + if (sec >= 30) 1 else 0).coerceAtLeast(1)
+            }
+            3 -> {
+                val (hour, min, sec) = parts
+                (hour * 60 + min + if (sec >= 30) 1 else 0).coerceAtLeast(1)
+            }
+            1 -> parts[0].coerceAtLeast(1)
+            else -> 10
+        }
     }
 }

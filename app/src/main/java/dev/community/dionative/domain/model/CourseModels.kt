@@ -31,7 +31,8 @@ data class Lesson(
     val status: LessonStatus = LessonStatus.PENDING,
     val materials: List<LessonMaterial> = emptyList(),
     val order: Int = 0,
-    val lessonUrl: String = ""
+    val lessonUrl: String = "",
+    val videoUrl: String = ""
 )
 
 data class CourseModule(

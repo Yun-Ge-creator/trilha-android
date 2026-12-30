@@ -26,6 +26,8 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +84,10 @@ fun LessonScreen(
     val activeLesson = state.lesson
     var detectedVideoId by remember(activeLesson?.id) { mutableStateOf("") }
     val effectiveVideoId = activeLesson?.youtubeVideoId?.takeIf { it.isNotBlank() } ?: detectedVideoId
+    val directMp4Url = activeLesson?.videoUrl.orEmpty()
+    val hasYouTube = effectiveVideoId.isNotBlank()
+    val hasMp4 = directMp4Url.isNotBlank()
+    var useDirectMp4 by remember(activeLesson?.id) { mutableStateOf(!hasYouTube && hasMp4) }
 
     Scaffold(
         containerColor = DioBackground,
@@ -137,25 +143,67 @@ fun LessonScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Native YouTube Player when we have a videoId; authenticated DIO WebView fallback otherwise
-            if (effectiveVideoId.isNotBlank()) {
-                NativeYouTubePlayerSection(
-                    videoId = effectiveVideoId,
-                    selectedSpeed = state.playbackSpeed,
-                    onSpeedSelected = viewModel::setPlaybackSpeed,
-                    onCurrentSecondChanged = { currentVideoSecond = it },
-                    onFullscreenChanged = { isFullscreen = it }
-                )
-            } else {
-                DioLessonWebViewFallback(
-                    lessonUrl = activeLesson.lessonUrl.ifBlank { state.track?.sourceUrl ?: "https://web.dio.me/" },
-                    sessionCookies = sessionCookies,
-                    onYouTubeDetected = { foundId ->
-                        if (detectedVideoId.isBlank()) {
-                            detectedVideoId = foundId
+            // Player priority: Direct MP4 (when chosen or only source) > Native YouTube > Authenticated WebView
+            when {
+                hasMp4 && (useDirectMp4 || !hasYouTube) -> {
+                    DirectMp4PlayerSection(videoUrl = directMp4Url)
+                }
+                hasYouTube -> {
+                    NativeYouTubePlayerSection(
+                        videoId = effectiveVideoId,
+                        selectedSpeed = state.playbackSpeed,
+                        onSpeedSelected = viewModel::setPlaybackSpeed,
+                        onCurrentSecondChanged = { currentVideoSecond = it },
+                        onFullscreenChanged = { isFullscreen = it }
+                    )
+                }
+                else -> {
+                    DioLessonWebViewFallback(
+                        lessonUrl = activeLesson.lessonUrl.ifBlank { state.track?.sourceUrl ?: "https://web.dio.me/" },
+                        sessionCookies = sessionCookies,
+                        onYouTubeDetected = { foundId ->
+                            if (detectedVideoId.isBlank()) {
+                                detectedVideoId = foundId
+                            }
                         }
-                    }
-                )
+                    )
+                }
+            }
+
+            // Optional source switch when a real DIO lesson provides both YouTube and direct MP4
+            if (hasYouTube && hasMp4) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(DioSurface)
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Fonte:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DioTextSecondary
+                    )
+                    FilterChip(
+                        selected = !useDirectMp4,
+                        onClick = { useDirectMp4 = false },
+                        label = { Text("YouTube", style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = DioViolet.copy(alpha = 0.28f),
+                            selectedLabelColor = DioTextPrimary
+                        )
+                    )
+                    FilterChip(
+                        selected = useDirectMp4,
+                        onClick = { useDirectMp4 = true },
+                        label = { Text("Vídeo DIO (MP4)", style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = DioMagenta.copy(alpha = 0.28f),
+                            selectedLabelColor = DioTextPrimary
+                        )
+                    )
+                }
             }
 
             // Action controls: Open in YouTube App (or DIO browser fallback) + Previous / Mark Completed / Next
@@ -168,12 +216,14 @@ fun LessonScreen(
             ) {
                 OutlinedButton(
                     onClick = {
-                        if (effectiveVideoId.isNotBlank()) {
+                        if (hasYouTube) {
                             YouTubeIntentLauncher.openVideo(
                                 context = context,
                                 videoIdOrUrl = effectiveVideoId,
                                 startSeconds = currentVideoSecond
                             )
+                        } else if (hasMp4) {
+                            YouTubeIntentLauncher.openExternalUrl(context, directMp4Url)
                         } else {
                             val fallbackUrl = activeLesson.lessonUrl.ifBlank {
                                 state.track?.sourceUrl ?: "https://web.dio.me/"
@@ -193,10 +243,10 @@ fun LessonScreen(
                         modifier = Modifier.padding(end = 8.dp)
                     )
                     Text(
-                        text = if (effectiveVideoId.isNotBlank()) {
-                            "Abrir no App do YouTube (PiP / Tela Cheia)"
-                        } else {
-                            "Abrir Aula no Navegador"
+                        text = when {
+                            hasYouTube -> "Abrir no App do YouTube (PiP / Tela Cheia)"
+                            hasMp4 -> "Abrir Vídeo MP4 Externamente"
+                            else -> "Abrir Aula no Navegador"
                         },
                         style = MaterialTheme.typography.labelLarge,
                         color = DioTextPrimary

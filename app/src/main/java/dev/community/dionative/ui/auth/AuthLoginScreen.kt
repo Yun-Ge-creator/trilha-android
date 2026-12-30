@@ -71,7 +71,8 @@ private const val DIO_ENTRY_URL = "https://web.dio.me/"
 fun AuthLoginScreen(
     sessionStorage: SessionStorage,
     onLoginCompleted: (rawScrapeJson: String?) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onApiCaptured: ((method: String, url: String, status: Int, body: String, source: String) -> Unit)? = null
 ) {
     var loadProgress by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
@@ -283,6 +284,22 @@ fun AuthLoginScreen(
                             "DioSessionBridge"
                         )
 
+                        addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun onApiResponse(
+                                    method: String,
+                                    url: String,
+                                    status: Int,
+                                    body: String,
+                                    source: String
+                                ) {
+                                    onApiCaptured?.invoke(method, url, status, body, source)
+                                }
+                            },
+                            "DioInspectorBridge"
+                        )
+
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 loadProgress = newProgress
@@ -336,6 +353,7 @@ fun AuthLoginScreen(
                                 }
                                 if (url.contains("dio.me")) {
                                     view.evaluateJavascript(WebViewJsHooks.AUTH_TOKEN_CAPTURE_SCRIPT, null)
+                                    view.evaluateJavascript(WebViewJsHooks.API_INSPECTOR_HOOK_SCRIPT, null)
                                 }
                             }
 
@@ -358,6 +376,7 @@ fun AuthLoginScreen(
                 onRelease = { view ->
                     view.stopLoading()
                     view.removeJavascriptInterface("DioSessionBridge")
+                    view.removeJavascriptInterface("DioInspectorBridge")
                     view.destroy()
                     webViewRef = null
                 }

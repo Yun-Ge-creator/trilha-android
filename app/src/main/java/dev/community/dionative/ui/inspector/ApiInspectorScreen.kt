@@ -242,6 +242,16 @@ fun ApiInspectorScreen(
                                         responseBody = body,
                                         source = source
                                     )
+                                    val ingested = remoteDioRepository.ingestRawApiJson(body, url)
+                                    if (ingested != null) {
+                                        post {
+                                            Toast.makeText(
+                                                context,
+                                                "Sincronizado: ${ingested.totalLessons} aula(s) real(is) capturada(s)!",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
                                 }
                             },
                             "DioInspectorBridge"
@@ -319,8 +329,15 @@ fun ApiInspectorScreen(
                             ApiCallCard(
                                 call = call,
                                 onCopyJson = {
-                                    copyToClipboard(context, "DIO API JSON", call.responseBody)
-                                    Toast.makeText(context, "JSON copiado!", Toast.LENGTH_SHORT).show()
+                                    val formatted = buildString {
+                                        appendLine("URL: ${call.url}")
+                                        appendLine("METHOD: ${call.method}")
+                                        appendLine("STATUS: ${call.statusCode}")
+                                        appendLine()
+                                        append(call.responseBody)
+                                    }
+                                    copyToClipboard(context, "DIO API URL + JSON", formatted)
+                                    Toast.makeText(context, "URL + JSON copiados!", Toast.LENGTH_SHORT).show()
                                 },
                                 onMapAsTracksEndpoint = {
                                     scope.launch {
@@ -420,7 +437,7 @@ private fun ApiCallCard(
                     contentDescription = null,
                     modifier = Modifier.padding(end = 6.dp)
                 )
-                Text("Copiar JSON", style = MaterialTheme.typography.labelMedium)
+                Text("Copiar URL + JSON", style = MaterialTheme.typography.labelMedium)
             }
             OutlinedButton(
                 onClick = onMapAsTracksEndpoint,

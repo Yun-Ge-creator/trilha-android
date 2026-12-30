@@ -95,7 +95,7 @@ class RemoteDioRepository(
                     error("HTTP ${response.code()} ao consultar endpoint mapeado")
                 }
                 val body = response.body()?.string().orEmpty().trim()
-                parseTracksJson(body)
+                parseTracksJson(body, fullUrl)
             }
             val parsed = restResult.getOrNull().orEmpty()
             if (parsed.isNotEmpty()) {
@@ -109,7 +109,7 @@ class RemoteDioRepository(
         if (scraped != null) {
             val fallbackTrack = mapScrapedSnapshotToTrack(scraped)
             if (fallbackTrack != null) {
-                rawRemoteTracks.value = listOf(fallbackTrack)
+                upsertTrack(fallbackTrack)
                 return@withContext Result.success(Unit)
             }
         }
@@ -122,13 +122,31 @@ class RemoteDioRepository(
     }
 
     /**
+     * Allows live fetch/XHR hooks (AuthLoginScreen and ApiInspectorScreen) to ingest real
+     * DIO lesson JSON payloads automatically as soon as they appear during browsing.
+     */
+    fun ingestRawApiJson(rawJson: String, sourceUrl: String): CourseTrack? {
+        val realTrack = DioDtoMapper.tryParseRealLessons(
+            json = json,
+            rawJson = rawJson,
+            sourceUrl = sourceUrl
+        ) ?: return null
+        upsertTrack(realTrack)
+        return realTrack
+    }
+
+    /**
      * Allows the API Inspector screen to feed a freshly scraped DOM page directly into the
      * native course catalog.
      */
     fun ingestScrapedSnapshot(snapshot: ScrapedCourseSnapshot) {
         val mapped = mapScrapedSnapshotToTrack(snapshot) ?: return
-        val existing = rawRemoteTracks.value.filterNot { it.id == mapped.id }
-        rawRemoteTracks.value = listOf(mapped) + existing
+        upsertTrack(mapped)
+    }
+
+    private fun upsertTrack(track: CourseTrack) {
+        val existing = rawRemoteTracks.value.filterNot { it.id == track.id }
+        rawRemoteTracks.value = listOf(track) + existing
     }
 
     override suspend fun updateLessonStatus(
@@ -159,8 +177,11 @@ class RemoteDioRepository(
         }
     }
 
-    internal fun parseTracksJson(rawJson: String): List<CourseTrack> {
+    internal fun parseTracksJson(rawJson: String, sourceUrl: String = ""): List<CourseTrack> {
         if (rawJson.isBlank()) return emptyList()
+        DioDtoMapper.tryParseRealLessons(json, rawJson, sourceUrl)?.let { realTrack ->
+            return listOf(realTrack)
+        }
         return if (rawJson.startsWith("[")) {
             val list = json.decodeFromString<List<DioTrackDto>>(rawJson)
             list.mapIndexedNotNull { idx, dto -> DioDtoMapper.mapTrack(dto, idx) }
