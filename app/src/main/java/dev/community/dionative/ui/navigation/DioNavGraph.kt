@@ -211,6 +211,7 @@ fun DioNativeNavHost(container: AppContainer) {
                 )
                 LessonScreen(
                     viewModel = vm,
+                    sessionCookies = container.sessionStorage.currentSession().cookies,
                     onBack = { navController.popBackStack() }
                 )
             }

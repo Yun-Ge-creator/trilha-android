@@ -171,42 +171,51 @@ class RemoteDioRepository(
     }
 
     internal fun mapScrapedSnapshotToTrack(snapshot: ScrapedCourseSnapshot): CourseTrack? {
-        if (snapshot.lessonTitles.isEmpty() && snapshot.youtubeVideoIds.isEmpty() && snapshot.moduleTitles.isEmpty()) {
+        if (snapshot.scrapedLinks.isEmpty()
+            && snapshot.lessonTitles.isEmpty()
+            && snapshot.youtubeVideoIds.isEmpty()
+            && snapshot.moduleTitles.isEmpty()
+        ) {
             return null
         }
 
         val trackId = "scraped-${snapshot.pageUrl.hashCode()}"
         val moduleId = "$trackId-mod-0"
-        val lessonCount = maxOf(snapshot.lessonTitles.size, snapshot.youtubeVideoIds.size)
+        val linkCount = snapshot.scrapedLinks.size
+        val lessonCount = maxOf(linkCount, snapshot.lessonTitles.size, snapshot.youtubeVideoIds.size)
 
         val lessons = (0 until lessonCount).map { idx ->
-            val title = snapshot.lessonTitles.getOrElse(idx) { "Aula extraída ${idx + 1}" }
+            val link = snapshot.scrapedLinks.getOrNull(idx)
+            val title = link?.title?.takeIf { it.isNotBlank() }
+                ?: snapshot.lessonTitles.getOrElse(idx) { "Aula extraída ${idx + 1}" }
             val videoId = snapshot.youtubeVideoIds.getOrElse(idx) {
                 snapshot.youtubeVideoIds.firstOrNull().orEmpty()
             }
+            val lessonUrl = link?.url?.takeIf { it.isNotBlank() } ?: snapshot.pageUrl
             Lesson(
                 id = "$moduleId-les-$idx",
                 moduleId = moduleId,
                 trackId = trackId,
                 title = title,
-                description = "Extraído via Headless WebView Scraper de ${snapshot.pageUrl}",
+                description = "Conteúdo sincronizado da sua conta DIO.me ($lessonUrl)",
                 youtubeVideoId = videoId,
                 durationMinutes = 12,
                 status = LessonStatus.PENDING,
-                order = idx + 1
+                order = idx + 1,
+                lessonUrl = lessonUrl
             )
         }
 
-        val moduleTitle = snapshot.moduleTitles.firstOrNull() ?: "Conteúdo extraído do DOM"
-        val firstThumb = snapshot.youtubeVideoIds.firstOrNull()
-            ?.let { YouTubeUrlParser.buildThumbnailUrl(it) }
-            .orEmpty()
+        val moduleTitle = snapshot.moduleTitles.firstOrNull() ?: "Conteúdo sincronizado da DIO"
+        val firstThumb = snapshot.scrapedLinks.firstOrNull { it.thumbnailUrl.isNotBlank() }?.thumbnailUrl
+            ?: snapshot.youtubeVideoIds.firstOrNull()?.let { YouTubeUrlParser.buildThumbnailUrl(it) }
+            ?: ""
 
         return CourseTrack(
             id = trackId,
-            title = snapshot.pageTitle.ifBlank { "Sessão DIO.me (DOM Scraper)" },
-            subtitle = "Sincronizado via fallback inteligente do DOM autenticado.",
-            category = "Modo Real · DOM",
+            title = snapshot.pageTitle.ifBlank { "Minha Conta DIO.me" },
+            subtitle = "Sincronizado via DOM autenticado. Toque em qualquer aula para abrir o player.",
+            category = "Modo Real · DIO",
             level = "Sua Conta",
             thumbnailUrl = firstThumb,
             accentHex = 0xFF7B61FF,

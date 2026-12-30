@@ -10,11 +10,18 @@ data class CapturedApiCall(
     val source: String // "fetch" or "xhr"
 )
 
+data class ScrapedLinkItem(
+    val title: String,
+    val url: String,
+    val thumbnailUrl: String = ""
+)
+
 data class ScrapedCourseSnapshot(
     val pageUrl: String,
     val pageTitle: String,
     val moduleTitles: List<String>,
     val lessonTitles: List<String>,
+    val scrapedLinks: List<ScrapedLinkItem> = emptyList(),
     val youtubeVideoIds: List<String>,
     val capturedAtEpochMs: Long
 )

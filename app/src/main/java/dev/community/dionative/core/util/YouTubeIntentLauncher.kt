@@ -15,7 +15,15 @@ object YouTubeIntentLauncher {
     private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
 
     fun openVideo(context: Context, videoIdOrUrl: String, startSeconds: Int? = null) {
-        val watchUrl = YouTubeUrlParser.buildWatchUrl(videoIdOrUrl, startSeconds) ?: return
+        val watchUrl = YouTubeUrlParser.buildWatchUrl(videoIdOrUrl, startSeconds)
+        if (watchUrl == null) {
+            Toast.makeText(
+                context,
+                "Nenhum vídeo do YouTube detectado para esta aula.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         val watchUri = Uri.parse(watchUrl)
 
         val appIntent = Intent(Intent.ACTION_VIEW, watchUri).apply {

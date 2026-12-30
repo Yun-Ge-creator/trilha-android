@@ -68,6 +68,7 @@ import dev.community.dionative.ui.theme.DioViolet
 @Composable
 fun LessonScreen(
     viewModel: LessonViewModel,
+    sessionCookies: String = "",
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -79,6 +80,8 @@ fun LessonScreen(
     var isFullscreen by remember { mutableStateOf(false) }
 
     val activeLesson = state.lesson
+    var detectedVideoId by remember(activeLesson?.id) { mutableStateOf("") }
+    val effectiveVideoId = activeLesson?.youtubeVideoId?.takeIf { it.isNotBlank() } ?: detectedVideoId
 
     Scaffold(
         containerColor = DioBackground,
@@ -134,16 +137,28 @@ fun LessonScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Native YouTube Player + speed selector
-            NativeYouTubePlayerSection(
-                videoId = activeLesson.youtubeVideoId,
-                selectedSpeed = state.playbackSpeed,
-                onSpeedSelected = viewModel::setPlaybackSpeed,
-                onCurrentSecondChanged = { currentVideoSecond = it },
-                onFullscreenChanged = { isFullscreen = it }
-            )
+            // Native YouTube Player when we have a videoId; authenticated DIO WebView fallback otherwise
+            if (effectiveVideoId.isNotBlank()) {
+                NativeYouTubePlayerSection(
+                    videoId = effectiveVideoId,
+                    selectedSpeed = state.playbackSpeed,
+                    onSpeedSelected = viewModel::setPlaybackSpeed,
+                    onCurrentSecondChanged = { currentVideoSecond = it },
+                    onFullscreenChanged = { isFullscreen = it }
+                )
+            } else {
+                DioLessonWebViewFallback(
+                    lessonUrl = activeLesson.lessonUrl.ifBlank { state.track?.sourceUrl ?: "https://web.dio.me/" },
+                    sessionCookies = sessionCookies,
+                    onYouTubeDetected = { foundId ->
+                        if (detectedVideoId.isBlank()) {
+                            detectedVideoId = foundId
+                        }
+                    }
+                )
+            }
 
-            // Action controls: Open in YouTube App + Previous / Mark Completed / Next
+            // Action controls: Open in YouTube App (or DIO browser fallback) + Previous / Mark Completed / Next
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -153,13 +168,19 @@ fun LessonScreen(
             ) {
                 OutlinedButton(
                     onClick = {
-                        YouTubeIntentLauncher.openVideo(
-                            context = context,
-                            videoIdOrUrl = activeLesson.youtubeVideoId,
-                            startSeconds = currentVideoSecond
-                        )
+                        if (effectiveVideoId.isNotBlank()) {
+                            YouTubeIntentLauncher.openVideo(
+                                context = context,
+                                videoIdOrUrl = effectiveVideoId,
+                                startSeconds = currentVideoSecond
+                            )
+                        } else {
+                            val fallbackUrl = activeLesson.lessonUrl.ifBlank {
+                                state.track?.sourceUrl ?: "https://web.dio.me/"
+                            }
+                            YouTubeIntentLauncher.openExternalUrl(context, fallbackUrl)
+                        }
                     },
-                    enabled = activeLesson.youtubeVideoId.isNotBlank(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp),
@@ -172,7 +193,11 @@ fun LessonScreen(
                         modifier = Modifier.padding(end = 8.dp)
                     )
                     Text(
-                        text = "Abrir no App do YouTube (PiP / Tela Cheia)",
+                        text = if (effectiveVideoId.isNotBlank()) {
+                            "Abrir no App do YouTube (PiP / Tela Cheia)"
+                        } else {
+                            "Abrir Aula no Navegador"
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         color = DioTextPrimary
                     )

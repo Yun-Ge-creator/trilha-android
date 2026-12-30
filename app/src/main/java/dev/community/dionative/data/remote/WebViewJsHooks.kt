@@ -172,8 +172,8 @@ object WebViewJsHooks {
     """.trimIndent()
 
     /**
-     * Extracts module headings, lesson titles, and embedded YouTube iframe IDs from the
-     * currently rendered authenticated DIO DOM and returns a JSON string.
+     * Extracts module headings, lesson/course links (title + href + thumbnail), and embedded
+     * YouTube iframe IDs from the currently rendered authenticated DIO DOM.
      */
     val DOM_SCRAPER_SCRIPT: String = """
         (function() {
@@ -203,11 +203,25 @@ object WebViewJsHooks {
                 if (txt.length >= 4 && txt.length <= 120) modules.push(txt);
             }
 
+            var links = [];
+            var seenHref = {};
+            var linkNodes = document.querySelectorAll('a[href]');
+            for (var j = 0; j < linkNodes.length && links.length < 35; j++) {
+                var a = linkNodes[j];
+                var href = a.href || '';
+                if (!href || seenHref[href]) continue;
+                if (!/dio\.me\/(track|course|bootcamp|lesson|class|play|learning|home)/i.test(href)) continue;
+                var ltxt = (a.innerText || a.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+                if (ltxt.length < 4 || ltxt.length > 140) continue;
+                var img = a.querySelector('img');
+                var thumb = img ? (img.currentSrc || img.src || '') : '';
+                seenHref[href] = true;
+                links.push({ title: ltxt, url: href, thumbnailUrl: thumb });
+            }
+
             var lessons = [];
-            var lesNodes = document.querySelectorAll('a[href*="lesson" i], a[href*="class" i], a[href*="course" i], li button, [class*="lesson" i]');
-            for (var j = 0; j < lesNodes.length && lessons.length < 60; j++) {
-                var ltxt = (lesNodes[j].innerText || '').trim();
-                if (ltxt.length >= 4 && ltxt.length <= 140) lessons.push(ltxt);
+            for (var l = 0; l < links.length; l++) {
+                lessons.push(links[l].title);
             }
 
             var ytIds = [];
@@ -223,8 +237,52 @@ object WebViewJsHooks {
                 pageTitle: document.title || 'DIO.me',
                 moduleTitles: uniqueNonEmpty(modules).slice(0, 12),
                 lessonTitles: uniqueNonEmpty(lessons).slice(0, 25),
+                scrapedLinks: links.slice(0, 25),
                 youtubeVideoIds: uniqueNonEmpty(ytIds)
             });
+        })();
+    """.trimIndent()
+
+    /**
+     * Injected into the inline authenticated Lesson WebView to detect embedded YouTube
+     * iframes dynamically via MutationObserver and notify window.DioLessonBridge.onYouTubeDetected(id).
+     */
+    val LESSON_YT_DETECTOR_SCRIPT: String = """
+        (function() {
+            if (window.__dioLessonYtDetectorInstalled) return;
+            window.__dioLessonYtDetectorInstalled = true;
+            var lastReported = null;
+
+            function extractYtId(url) {
+                if (!url) return null;
+                var m = String(url).match(/(?:youtube(?:-nocookie)?\.com\/(?:embed\/|watch\?v=|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+                return m ? m[1] : null;
+            }
+
+            function scan() {
+                var iframes = document.querySelectorAll('iframe');
+                for (var i = 0; i < iframes.length; i++) {
+                    var src = iframes[i].getAttribute('src') || iframes[i].src || iframes[i].getAttribute('data-src');
+                    var id = extractYtId(src);
+                    if (id && id !== lastReported) {
+                        lastReported = id;
+                        if (window.DioLessonBridge && window.DioLessonBridge.onYouTubeDetected) {
+                            window.DioLessonBridge.onYouTubeDetected(id);
+                        }
+                        return;
+                    }
+                }
+            }
+
+            var obs = new MutationObserver(scan);
+            obs.observe(document.documentElement || document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['src', 'data-src']
+            });
+            scan();
+            setInterval(scan, 2000);
         })();
     """.trimIndent()
 }

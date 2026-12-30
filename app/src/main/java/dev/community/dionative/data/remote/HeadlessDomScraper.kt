@@ -31,11 +31,19 @@ class HeadlessDomScraper(
 ) {
 
     @Serializable
+    private data class RawScrapedLink(
+        val title: String = "",
+        val url: String = "",
+        val thumbnailUrl: String = ""
+    )
+
+    @Serializable
     private data class RawScrapePayload(
         val pageUrl: String = "",
         val pageTitle: String = "",
         val moduleTitles: List<String> = emptyList(),
         val lessonTitles: List<String> = emptyList(),
+        val scrapedLinks: List<RawScrapedLink> = emptyList(),
         val youtubeVideoIds: List<String> = emptyList()
     )
 
@@ -124,6 +132,13 @@ class HeadlessDomScraper(
                 pageTitle = payload.pageTitle,
                 moduleTitles = payload.moduleTitles,
                 lessonTitles = payload.lessonTitles,
+                scrapedLinks = payload.scrapedLinks.map {
+                    dev.community.dionative.domain.model.ScrapedLinkItem(
+                        title = it.title,
+                        url = it.url,
+                        thumbnailUrl = it.thumbnailUrl
+                    )
+                },
                 youtubeVideoIds = payload.youtubeVideoIds,
                 capturedAtEpochMs = System.currentTimeMillis()
             )
@@ -131,7 +146,7 @@ class HeadlessDomScraper(
     }
 
     companion object {
-        private const val SCRAPE_TIMEOUT_MS = 14_000L
-        private const val SPA_SETTLE_DELAY_MS = 2_600L
+        private const val SCRAPE_TIMEOUT_MS = 18_000L
+        private const val SPA_SETTLE_DELAY_MS = 4_000L
     }
 }

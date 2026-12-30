@@ -30,7 +30,8 @@ data class Lesson(
     val durationMinutes: Int,
     val status: LessonStatus = LessonStatus.PENDING,
     val materials: List<LessonMaterial> = emptyList(),
-    val order: Int = 0
+    val order: Int = 0,
+    val lessonUrl: String = ""
 )
 
 data class CourseModule(
