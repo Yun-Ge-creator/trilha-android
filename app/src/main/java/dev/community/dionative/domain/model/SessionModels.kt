@@ -28,6 +28,7 @@ data class AuthSession(
     val cookies: String = "",
     val bearerToken: String = "",
     val userDisplayName: String = "",
+    val userId: String = "",
     val capturedAtEpochMs: Long = 0L
 ) {
     val isAuthenticated: Boolean

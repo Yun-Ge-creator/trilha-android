@@ -84,9 +84,26 @@ class RemoteDioRepository(
             )
         }
 
+        // Step 1: Verified community endpoint for user's real unfinished courses
+        if (session.userId.isNotBlank()) {
+            val coursesResult = runCatching {
+                val response = apiService.fetchUnfinishedCourses(session.userId)
+                if (!response.isSuccessful) {
+                    error("HTTP ${response.code()} ao buscar cursos em andamento")
+                }
+                val dtoList = response.body().orEmpty()
+                DioDtoMapper.mapRealCoursesToTracks(dtoList)
+            }
+            val realCourses = coursesResult.getOrNull().orEmpty()
+            if (realCourses.isNotEmpty()) {
+                mergeCoursesList(realCourses)
+                return@withContext Result.success(Unit)
+            }
+        }
+
         val prefs = preferencesStorage.preferencesFlow.first()
 
-        // Step 1: Try mapped REST endpoint if configured via API Inspector
+        // Step 2: Try custom mapped REST endpoint if configured via API Inspector
         if (prefs.customTracksEndpoint.isNotBlank()) {
             val fullUrl = buildEndpointUrl(prefs.customApiBaseUrl, prefs.customTracksEndpoint)
             val restResult = runCatching {
@@ -99,12 +116,12 @@ class RemoteDioRepository(
             }
             val parsed = restResult.getOrNull().orEmpty()
             if (parsed.isNotEmpty()) {
-                rawRemoteTracks.value = parsed
+                mergeCoursesList(parsed)
                 return@withContext Result.success(Unit)
             }
         }
 
-        // Step 2: Intelligent fallback using Headless WebView DOM Scraper
+        // Step 3: Intelligent fallback using Headless WebView DOM Scraper
         val scraped = headlessDomScraper.scrapeUrl("https://web.dio.me/")
         if (scraped != null) {
             val fallbackTrack = mapScrapedSnapshotToTrack(scraped)
@@ -116,17 +133,31 @@ class RemoteDioRepository(
 
         Result.failure(
             IllegalStateException(
-                "Nenhum curso retornado ainda. Abra o Inspetor de API em Perfil > Diagnóstico para mapear um endpoint JSON real ou navegue até uma aula para extração via DOM."
+                "Nenhum curso retornado ainda. Abra o Inspetor de API em Perfil > Diagnóstico para capturar automaticamente sua sessão e seus cursos reais."
             )
         )
     }
 
     /**
      * Allows live fetch/XHR hooks (AuthLoginScreen and ApiInspectorScreen) to ingest real
-     * DIO module and lesson JSON payloads automatically as soon as they appear during browsing.
+     * DIO courses, modules, and lesson JSON payloads automatically as soon as they appear
+     * during browsing, while dynamically learning each user's own userId.
      */
     fun ingestRawApiJson(rawJson: String, sourceUrl: String): CourseTrack? {
-        // 1. Real track modules array from https://sms.dio.me/api/tracks/{slug}/modules/
+        DioDtoMapper.extractUserIdFromUrl(sourceUrl)?.let { detectedUserId ->
+            sessionStorage.updateUserId(detectedUserId)
+        }
+
+        // 1. Real unfinished courses list from https://sms.dio.me/api/users/{userId}/unfinished-courses/
+        DioDtoMapper.tryParseRealCourses(
+            json = json,
+            rawJson = rawJson
+        )?.let { courseList ->
+            mergeCoursesList(courseList)
+            return courseList.firstOrNull()
+        }
+
+        // 2. Real track modules array from https://sms.dio.me/api/tracks/{slug}/modules/
         DioDtoMapper.tryParseRealModules(
             json = json,
             rawJson = rawJson,
@@ -135,7 +166,7 @@ class RemoteDioRepository(
             return mergeModulesTrack(modulesTrack)
         }
 
-        // 2. Real lessons array (youtube_code, content MP4, pdf_url, duration)
+        // 3. Real lessons array (youtube_code, content MP4, pdf_url, duration)
         DioDtoMapper.tryParseRealLessons(
             json = json,
             rawJson = rawJson,
@@ -145,6 +176,22 @@ class RemoteDioRepository(
         }
 
         return null
+    }
+
+    private fun mergeCoursesList(incomingList: List<CourseTrack>) {
+        if (incomingList.isEmpty()) return
+        val existingById = rawRemoteTracks.value.associateBy { it.id }
+        val mergedIncoming = incomingList.map { course ->
+            val prev = existingById[course.id]
+            if (prev != null && prev.modules.isNotEmpty()) {
+                course.copy(modules = prev.modules)
+            } else {
+                course
+            }
+        }
+        val incomingIds = incomingList.map { it.id }.toSet()
+        val remaining = rawRemoteTracks.value.filterNot { it.id in incomingIds }
+        rawRemoteTracks.value = mergedIncoming + remaining
     }
 
     /**
@@ -271,6 +318,9 @@ class RemoteDioRepository(
 
     internal fun parseTracksJson(rawJson: String, sourceUrl: String = ""): List<CourseTrack> {
         if (rawJson.isBlank()) return emptyList()
+        DioDtoMapper.tryParseRealCourses(json, rawJson)?.let { courseList ->
+            return courseList
+        }
         DioDtoMapper.tryParseRealModules(json, rawJson, sourceUrl)?.let { modulesTrack ->
             return listOf(modulesTrack)
         }

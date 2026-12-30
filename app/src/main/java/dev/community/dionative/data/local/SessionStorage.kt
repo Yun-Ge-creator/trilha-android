@@ -25,19 +25,22 @@ class SessionStorage(context: Context) {
     fun saveSession(
         cookies: String,
         bearerToken: String = _session.value.bearerToken,
-        userDisplayName: String = _session.value.userDisplayName
+        userDisplayName: String = _session.value.userDisplayName,
+        userId: String = _session.value.userId
     ) {
         val now = System.currentTimeMillis()
         prefs.edit()
             .putString(KEY_COOKIES, cookies.trim())
             .putString(KEY_BEARER_TOKEN, bearerToken.trim())
             .putString(KEY_USER_NAME, userDisplayName.trim())
+            .putString(KEY_USER_ID, userId.trim())
             .putLong(KEY_CAPTURED_AT, now)
             .apply()
         _session.value = AuthSession(
             cookies = cookies.trim(),
             bearerToken = bearerToken.trim(),
             userDisplayName = userDisplayName.trim(),
+            userId = userId.trim(),
             capturedAtEpochMs = now
         )
     }
@@ -48,7 +51,19 @@ class SessionStorage(context: Context) {
         saveSession(
             cookies = _session.value.cookies,
             bearerToken = cleaned,
-            userDisplayName = _session.value.userDisplayName
+            userDisplayName = _session.value.userDisplayName,
+            userId = _session.value.userId
+        )
+    }
+
+    fun updateUserId(userId: String) {
+        val cleaned = userId.trim()
+        if (cleaned.isBlank() || cleaned == _session.value.userId) return
+        saveSession(
+            cookies = _session.value.cookies,
+            bearerToken = _session.value.bearerToken,
+            userDisplayName = _session.value.userDisplayName,
+            userId = cleaned
         )
     }
 
@@ -61,6 +76,7 @@ class SessionStorage(context: Context) {
         cookies = prefs.getString(KEY_COOKIES, "").orEmpty(),
         bearerToken = prefs.getString(KEY_BEARER_TOKEN, "").orEmpty(),
         userDisplayName = prefs.getString(KEY_USER_NAME, "").orEmpty(),
+        userId = prefs.getString(KEY_USER_ID, "").orEmpty(),
         capturedAtEpochMs = prefs.getLong(KEY_CAPTURED_AT, 0L)
     )
 
@@ -87,6 +103,7 @@ class SessionStorage(context: Context) {
         private const val KEY_COOKIES = "session_cookies"
         private const val KEY_BEARER_TOKEN = "session_bearer_token"
         private const val KEY_USER_NAME = "session_user_name"
+        private const val KEY_USER_ID = "session_user_id"
         private const val KEY_CAPTURED_AT = "session_captured_at"
     }
 }

@@ -105,6 +105,18 @@ data class DioRealModuleDto(
     val code: String? = null
 )
 
+/**
+ * Real unfinished course summary schema observed from:
+ * GET https://sms.dio.me/api/users/{userId}/unfinished-courses/
+ */
+@Serializable
+data class DioRealCourseSummaryDto(
+    val id: String = "",
+    val name: String = "",
+    val slug: String = "",
+    val badge: String? = null
+)
+
 object DioDtoMapper {
 
     fun mapEnvelope(envelope: DioTracksEnvelopeDto): List<CourseTrack> {
@@ -318,10 +330,59 @@ object DioDtoMapper {
         }
     }
 
+    private val USER_ID_REGEX = Regex(
+        """/api/users/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun extractUserIdFromUrl(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return USER_ID_REGEX.find(url)?.groupValues?.getOrNull(1)?.lowercase()
+    }
+
     fun classifyApiPayload(rawJson: String): String? = when {
+        looksLikeRealCoursesJson(rawJson) -> "CURSOS ✓"
         looksLikeRealModulesJson(rawJson) -> "MÓDULOS ✓"
         looksLikeRealLessonsJson(rawJson) -> "AULAS ✓"
         else -> null
+    }
+
+    fun looksLikeRealCoursesJson(rawJson: String): Boolean {
+        val trimmed = rawJson.trimStart()
+        if (!trimmed.startsWith("[")) return false
+        return trimmed.contains("\"badge\"")
+            && trimmed.contains("\"slug\"")
+            && trimmed.contains("\"name\"")
+    }
+
+    fun tryParseRealCourses(
+        json: Json,
+        rawJson: String
+    ): List<CourseTrack>? {
+        if (!looksLikeRealCoursesJson(rawJson)) return null
+        val dtoList = runCatching {
+            json.decodeFromString<List<DioRealCourseSummaryDto>>(rawJson.trim())
+        }.getOrNull() ?: return null
+        return mapRealCoursesToTracks(dtoList).takeIf { it.isNotEmpty() }
+    }
+
+    fun mapRealCoursesToTracks(dtoList: List<DioRealCourseSummaryDto>): List<CourseTrack> {
+        return dtoList.mapNotNull { dto ->
+            if (dto.name.isBlank()) return@mapNotNull null
+            val key = dto.slug.ifBlank { dto.id }
+            if (key.isBlank()) return@mapNotNull null
+            CourseTrack(
+                id = "dio-course-$key",
+                title = dto.name.trim(),
+                subtitle = "Curso em andamento na sua conta DIO.me",
+                category = "DIO.me · Em Andamento",
+                level = "Sua Conta",
+                thumbnailUrl = dto.badge?.trim().orEmpty(),
+                accentHex = 0xFFE4105D,
+                modules = emptyList(),
+                sourceUrl = "https://web.dio.me/"
+            )
+        }
     }
 
     fun looksLikeRealModulesJson(rawJson: String): Boolean {

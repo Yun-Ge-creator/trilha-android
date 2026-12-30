@@ -246,6 +246,7 @@ fun ApiInspectorScreen(
                                     if (ingested != null) {
                                         val kind = dev.community.dionative.data.remote.DioDtoMapper.classifyApiPayload(body)
                                         val msg = when (kind) {
+                                            "CURSOS ✓" -> "Sincronizado: cursos em andamento atualizados!"
                                             "MÓDULOS ✓" -> "Sincronizado: ${ingested.modules.size} módulos de \"${ingested.title}\"!"
                                             else -> "Sincronizado: ${ingested.allLessons.size} aula(s) real(is) capturada(s)!"
                                         }

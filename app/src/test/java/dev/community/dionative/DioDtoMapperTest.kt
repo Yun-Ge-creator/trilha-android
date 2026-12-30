@@ -153,4 +153,29 @@ class DioDtoMapperTest {
         assertEquals("Introdução ao Linux", track.modules.first().title)
         assertEquals(4, track.modules.first().totalCount)
     }
+
+    @Test
+    fun parsesRealDioUnfinishedCoursesAndExtractsUserId() {
+        val sampleUserId = "00000000-0000-0000-0000-000000000001"
+        val url = "https://sms.dio.me/api/users/$sampleUserId/unfinished-courses/"
+        val rawJson = """
+            [
+              {"id":"dd1d2332-4a99-4fd5-a423-a797d69f7aba","name":"Introdução ao Sistema Operacional Linux","slug":"introducao-ao-sistema-operacional-linux","badge":"https://hermes.dio.me/courses/badge/dd1d2332-4a99-4fd5-a423-a797d69f7aba.png"},
+              {"id":"5fd6425a-3e48-4799-a14d-8422ef8ffa38","name":"Aplicações Práticas da Inteligência Artificial","slug":"aplicacoes-praticas-da-inteligencia-artificia-poc","badge":"https://hermes.dio.me/courses/badge/5fd6425a-3e48-4799-a14d-8422ef8ffa38.png"}
+            ]
+        """.trimIndent()
+
+        assertEquals(sampleUserId, DioDtoMapper.extractUserIdFromUrl(url))
+        assertTrue(DioDtoMapper.looksLikeRealCoursesJson(rawJson))
+        assertEquals("CURSOS ✓", DioDtoMapper.classifyApiPayload(rawJson))
+
+        val courses = DioDtoMapper.tryParseRealCourses(json, rawJson)!!
+        assertEquals(2, courses.size)
+        assertEquals("Introdução ao Sistema Operacional Linux", courses[0].title)
+        assertEquals(
+            "https://hermes.dio.me/courses/badge/dd1d2332-4a99-4fd5-a423-a797d69f7aba.png",
+            courses[0].thumbnailUrl
+        )
+        assertEquals("dio-course-introducao-ao-sistema-operacional-linux", courses[0].id)
+    }
 }

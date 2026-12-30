@@ -16,6 +16,15 @@ interface DioApiService {
 
     /**
      * Verified endpoint:
+     * GET https://sms.dio.me/api/users/{userId}/unfinished-courses/
+     */
+    @GET("https://sms.dio.me/api/users/{userId}/unfinished-courses/")
+    suspend fun fetchUnfinishedCourses(
+        @Path("userId") userId: String
+    ): Response<List<DioRealCourseSummaryDto>>
+
+    /**
+     * Verified endpoint:
      * GET https://sms.dio.me/api/tracks/{slug}/modules/
      */
     @GET("https://sms.dio.me/api/tracks/{slug}/modules/")
